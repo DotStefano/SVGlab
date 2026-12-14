@@ -1,5 +1,3 @@
-import UTIF from 'utif2';
-
 export interface ImportedImageAsset {
   name: string;
   dataUrl: string;
@@ -67,10 +65,11 @@ function computeDisplaySize(
  * Decodes a TIFF / multi-page microscopy TIFF ArrayBuffer into a crisp PNG data URL.
  * Supports 8-bit & 16-bit grayscale, RGB, RGBA, LZW, PackBits, and Deflate compression.
  */
-export function decodeTiffBufferToPngDataUrl(
+export async function decodeTiffBufferToPngDataUrl(
   buffer: ArrayBuffer,
   pageIndex = 0
-): { dataUrl: string; width: number; height: number; pageCount: number } {
+): Promise<{ dataUrl: string; width: number; height: number; pageCount: number }> {
+  const { default: UTIF } = await import('utif2');
   const ifds = UTIF.decode(buffer);
   if (!ifds || ifds.length === 0) {
     throw new Error('El archivo TIFF no contiene imágenes válidas.');
@@ -151,7 +150,7 @@ export async function importImageFileToCanvasAsset(
 
   if (isTiffFile(file)) {
     const buffer = await file.arrayBuffer();
-    const decoded = decodeTiffBufferToPngDataUrl(buffer, 0);
+    const decoded = await decodeTiffBufferToPngDataUrl(buffer, 0);
     const { displayWidth, displayHeight } = computeDisplaySize(
       decoded.width,
       decoded.height,

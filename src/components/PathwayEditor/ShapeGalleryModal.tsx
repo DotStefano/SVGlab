@@ -86,6 +86,8 @@ const BASIC_SHAPES: BuiltinShapeEntry[] = [
   { id: 'callout', label: 'Nota / Bocadillo', preset: { kind: 'shape', shape: 'callout', label: 'Nota', width: 144, height: 74, color: '#fef9c3' } },
   { id: 'cylinder', label: 'Cilindro / Canal', preset: { kind: 'shape', shape: 'cylinder', label: 'Reservorio', width: 96, height: 100, color: '#dbeafe' } },
   { id: 'ring', label: 'Anillo / Plásmido', preset: { kind: 'shape', shape: 'ring', label: 'Plásmido', width: 96, height: 96, color: '#6366f1' } },
+  { id: 'pub-scale', label: 'Barra de escala (10 µm)', preset: { kind: 'shape', shape: 'pub-scale-bar', label: '10 µm', width: 120, height: 34, color: '#0f172a', borderStyle: 'none', fontWeight: 'bold', fontSize: 11.5 } },
+  { id: 'pub-panel', label: 'Panel de figura (A)', preset: { kind: 'shape', shape: 'pub-panel-badge', label: 'A', width: 34, height: 34, color: '#0f172a', textColor: '#ffffff', borderStyle: 'none', fontWeight: 'bold', fontSize: 16 } },
 ];
 
 const RECEPTOR_SHAPES: BuiltinShapeEntry[] = [

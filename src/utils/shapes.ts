@@ -270,7 +270,9 @@ export function isComplexVectorShape(shape?: ShapeKind): boolean {
         shape === 'ring-notch' ||
         shape === 'arch-top' ||
         shape === 'arch-bottom' ||
-        shape === 'double-chevron')
+        shape === 'double-chevron' ||
+        shape === 'pub-scale-bar' ||
+        shape === 'pub-panel-badge')
   );
 }
 
@@ -799,6 +801,23 @@ export function getComplexShapeSvgMarkup(
         <polygon points="-10,6 4,-2 18,6 18,22 4,30 -10,22" fill="${col}" fill-opacity="${fo}" stroke="${edgeC}" stroke-width="1.8" />
         <polygon points="18,6 32,2 38,16 28,28 18,22" fill="${col}" fill-opacity="${fo}" stroke="${edgeC}" stroke-width="1.8" />
         <path d="M 32 22 L 42 32 L 34 42 L 44 48" fill="none" stroke="${edgeC}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />`;
+      break;
+    }
+
+    case 'pub-scale-bar': {
+      const barCol = f === 'none' ? '#0f172a' : f;
+      const edgeC = st === 'none' ? 'none' : st;
+      inner = `
+        <rect x="-46" y="10" width="92" height="16" rx="2" fill="${barCol}" fill-opacity="${fo}" stroke="${edgeC}" stroke-width="1.2" />
+        <line x1="-46" y1="2" x2="-46" y2="30" stroke="${barCol}" stroke-width="3" stroke-linecap="round" />
+        <line x1="46" y1="2" x2="46" y2="30" stroke="${barCol}" stroke-width="3" stroke-linecap="round" />`;
+      break;
+    }
+
+    case 'pub-panel-badge': {
+      const bg = f === 'none' ? 'none' : f;
+      const edgeC = st === 'none' ? '#0f172a' : st;
+      inner = `<rect x="-44" y="-44" width="88" height="88" rx="14" fill="${bg}" fill-opacity="${fo}" stroke="${edgeC}" stroke-width="${sw}"${dashAttr} />`;
       break;
     }
 

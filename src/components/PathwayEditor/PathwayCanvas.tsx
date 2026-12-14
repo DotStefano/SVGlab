@@ -78,6 +78,7 @@ interface PathwayCanvasProps {
   selection: SelectionTarget;
   selectedNodeIds: string[];
   onSelect: (sel: SelectionTarget) => void;
+  onSelectNodeIds?: (ids: string[]) => void;
   onToggleSelectNodeId: (id: string) => void;
   onClearFocusRegion: () => void;
   onChangeProject: (
@@ -134,6 +135,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
   selection,
   selectedNodeIds,
   onSelect,
+  onSelectNodeIds,
   onToggleSelectNodeId,
   onClearFocusRegion,
   onChangeProject,
@@ -167,6 +169,13 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
   const [zoomInputValue, setZoomInputValue] = useState('84');
   const [isEditingZoomInput, setIsEditingZoomInput] = useState(false);
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
+  const [spacePressed, setSpacePressed] = useState(false);
+  const [marquee, setMarquee] = useState<{
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+  } | null>(null);
 
   const viewRef = useRef({ zoom, pan, stageSize });
   viewRef.current = { zoom, pan, stageSize };
@@ -186,6 +195,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
 
   const dragRef = useRef<
     | { kind: 'pan'; startClientX: number; startClientY: number; startPanX: number; startPanY: number }
+    | { kind: 'marquee'; startWorldX: number; startWorldY: number; moved: boolean }
     | {
         kind: 'node';
         id: string;
@@ -566,7 +576,33 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    const onSpaceDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      setSpacePressed(true);
+    };
+    const onSpaceUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpacePressed(false);
+    };
+    const onBlur = () => setSpacePressed(false);
+    window.addEventListener('keydown', onSpaceDown);
+    window.addEventListener('keyup', onSpaceUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onSpaceDown);
+      window.removeEventListener('keyup', onSpaceUp);
+      window.removeEventListener('blur', onBlur);
+    };
   }, [fitToView, centerOnSelection, zoomAroundCenter, stepZoom]);
 
   const uniqueColors = useMemo(
@@ -592,6 +628,17 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
   const handleCanvasPointerDown = (e: React.PointerEvent) => {
     setIsSizePopoverOpen(false);
     setIsZoomPopoverOpen(false);
+    if (e.button === 1 || (e.button === 0 && (activeTool === 'pan' || spacePressed))) {
+      e.preventDefault();
+      dragRef.current = {
+        kind: 'pan',
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startPanX: pan.x,
+        startPanY: pan.y,
+      };
+      return;
+    }
     if (e.button !== 0) return;
     const world = clientToWorld(e.clientX, e.clientY);
 
@@ -715,12 +762,12 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
 
     onSelect(null);
     dragRef.current = {
-      kind: 'pan',
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      startPanX: pan.x,
-      startPanY: pan.y,
+      kind: 'marquee',
+      startWorldX: world.x,
+      startWorldY: world.y,
+      moved: false,
     };
+    setMarquee({ x1: world.x, y1: world.y, x2: world.x, y2: world.y });
   };
 
   const handleNodePointerDown = (e: React.PointerEvent, node: PathwayNode) => {
@@ -782,25 +829,100 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
       return;
     }
 
+    if (activeTool === 'pan' || spacePressed) {
+      dragRef.current = {
+        kind: 'pan',
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startPanX: pan.x,
+        startPanY: pan.y,
+      };
+      return;
+    }
+
     if (e.shiftKey) {
       onToggleSelectNodeId(node.id);
       return;
     }
 
+    // Group selection: clicking any member of a group selects the entire group (unless Alt+click duplicates)
+    let idsToMove: string[];
     const isAlreadyInMulti =
       selectedNodeIds.length > 1 && selectedNodeIds.includes(node.id);
-    if (!isAlreadyInMulti) {
+
+    if (isAlreadyInMulti) {
+      idsToMove = selectedNodeIds;
+    } else if (node.groupId && onSelectNodeIds) {
+      const groupMembers = project.nodes
+        .filter((n) => n.groupId === node.groupId && !n.hidden)
+        .map((n) => n.id);
+      idsToMove = groupMembers.length > 0 ? groupMembers : [node.id];
+      onSelectNodeIds(idsToMove);
+    } else {
+      idsToMove = [node.id];
       onSelect({ type: 'node', id: node.id });
     }
 
-    const idsToMove = isAlreadyInMulti ? selectedNodeIds : [node.id];
+    if (node.locked) return;
+
+    const world = clientToWorld(e.clientX, e.clientY);
+
+    // Alt + Drag: duplicate selected node(s) in place and drag the clones!
+    if (e.altKey) {
+      const stamp = Date.now();
+      const newGroupId =
+        idsToMove.length > 1 && node.groupId ? `grp-${stamp}` : undefined;
+      const clones: PathwayNode[] = [];
+      const cloneOrigPositions: Record<string, { x: number; y: number }> = {};
+      let primaryCloneId = '';
+
+      idsToMove.forEach((nid, idx) => {
+        const orig = nodeMap.get(nid);
+        if (!orig || orig.locked) return;
+        const cid = `node-${stamp}-${idx}`;
+        if (nid === node.id || !primaryCloneId) primaryCloneId = cid;
+        const copy: PathwayNode = {
+          ...orig,
+          id: cid,
+          groupId: newGroupId ?? (orig.groupId ? undefined : undefined),
+        };
+        clones.push(copy);
+        cloneOrigPositions[cid] = { x: orig.x, y: orig.y };
+      });
+
+      if (clones.length > 0) {
+        onChangeProject(
+          (prev) => ({ ...prev, nodes: [...prev.nodes, ...clones] }),
+          true
+        );
+        const cloneIds = clones.map((c) => c.id);
+        if (cloneIds.length > 1 && onSelectNodeIds) {
+          onSelectNodeIds(cloneIds);
+        } else {
+          onSelect({ type: 'node', id: primaryCloneId });
+        }
+        dragRef.current = {
+          kind: 'node',
+          id: primaryCloneId,
+          startWorldX: world.x,
+          startWorldY: world.y,
+          origX: node.x,
+          origY: node.y,
+          origPositions: cloneOrigPositions,
+          moved: true,
+        };
+        return;
+      }
+    }
+
     const origPositions: Record<string, { x: number; y: number }> = {};
     idsToMove.forEach((nid) => {
       const target = nodeMap.get(nid);
-      if (target) origPositions[nid] = { x: target.x, y: target.y };
+      if (target && !target.locked) {
+        origPositions[nid] = { x: target.x, y: target.y };
+      }
     });
 
-    const world = clientToWorld(e.clientX, e.clientY);
     dragRef.current = {
       kind: 'node',
       id: node.id,
@@ -859,6 +981,19 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
       setPan({
         x: drag.startPanX + (e.clientX - drag.startClientX),
         y: drag.startPanY + (e.clientY - drag.startClientY),
+      });
+      return;
+    }
+
+    if (drag.kind === 'marquee') {
+      if (Math.hypot(world.x - drag.startWorldX, world.y - drag.startWorldY) > 3) {
+        drag.moved = true;
+      }
+      setMarquee({
+        x1: drag.startWorldX,
+        y1: drag.startWorldY,
+        x2: world.x,
+        y2: world.y,
       });
       return;
     }
@@ -1122,6 +1257,30 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
 
   const handlePointerUp = () => {
     const drag = dragRef.current;
+    if (drag?.kind === 'marquee') {
+      if (drag.moved && marquee && onSelectNodeIds) {
+        const minX = Math.min(marquee.x1, marquee.x2);
+        const maxX = Math.max(marquee.x1, marquee.x2);
+        const minY = Math.min(marquee.y1, marquee.y2);
+        const maxY = Math.max(marquee.y1, marquee.y2);
+        const hits = project.nodes
+          .filter((n) => {
+            if (n.hidden) return false;
+            const l = n.x - n.width / 2;
+            const r = n.x + n.width / 2;
+            const t = n.y - n.height / 2;
+            const b = n.y + n.height / 2;
+            return r >= minX && l <= maxX && b >= minY && t <= maxY;
+          })
+          .map((n) => n.id);
+        if (hits.length > 0) {
+          onSelectNodeIds(hits);
+        }
+      }
+      setMarquee(null);
+      dragRef.current = null;
+      return;
+    }
     if (drag && drag.kind !== 'pan' && drag.moved) {
       onChangeProject((prev) => ({ ...prev }), true);
     }
@@ -1161,7 +1320,13 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
     <div
       ref={containerRef}
       className={`canvas-stage ${isDark ? 'stage-dark' : 'stage-light'} ${
-        isAddTool ? 'cursor-crosshair' : isConnectTool ? 'cursor-cell' : 'cursor-grab'
+        activeTool === 'pan' || spacePressed
+          ? 'cursor-grab'
+          : isAddTool
+          ? 'cursor-crosshair'
+          : isConnectTool
+          ? 'cursor-cell'
+          : ''
       }`}
       onPointerDown={handleCanvasPointerDown}
       onPointerMove={handlePointerMove}
@@ -1630,6 +1795,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
 
           {/* COMPARTMENTS */}
           {project.compartments.map((comp) => {
+            if (comp.hidden) return null;
             const isSelected =
               selection?.type === 'compartment' && selection.id === comp.id;
             const style = comp.style || 'plain';
@@ -1648,6 +1814,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
               if (isAddTool || isConnectTool) return;
               e.stopPropagation();
               onSelect({ type: 'compartment', id: comp.id });
+              if (comp.locked) return;
               const world = clientToWorld(e.clientX, e.clientY);
               dragRef.current = {
                 kind: 'compartment',
@@ -1847,6 +2014,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
 
           {/* IMPORTED ANIMATED SVG LAYERS (Unified right inside the canvas!) */}
           {(project.svgLayers || []).map((layer) => {
+            if (layer.hidden) return null;
             const isLayerSelected =
               selection?.type === 'svg-layer' && selection.layerId === layer.id;
             const selectedElementUid =
@@ -2090,6 +2258,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
 
           {/* NODES (with dynamic PTM, Dimerization & Role Badges!) */}
           {project.nodes.map((node) => {
+            if (node.hidden) return null;
             // Bound Vectors (with valid Emitter & Receptor) are rendered as live transfer animations below
             if (
               node.role === 'vector' &&
@@ -3272,6 +3441,23 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
             </g>
           )}
 
+          {/* MARQUEE BOX SELECTION OVERLAY */}
+          {marquee &&
+            Math.hypot(marquee.x2 - marquee.x1, marquee.y2 - marquee.y1) > 4 && (
+              <rect
+                x={Math.min(marquee.x1, marquee.x2)}
+                y={Math.min(marquee.y1, marquee.y2)}
+                width={Math.abs(marquee.x2 - marquee.x1)}
+                height={Math.abs(marquee.y2 - marquee.y1)}
+                rx={3}
+                fill="rgba(37, 99, 235, 0.1)"
+                stroke="#2563eb"
+                strokeWidth={1.4 / Math.max(0.25, zoom)}
+                strokeDasharray={`${5 / Math.max(0.25, zoom)} ${3 / Math.max(0.25, zoom)}`}
+                style={{ pointerEvents: 'none' }}
+              />
+            )}
+
           {/* SMART ALIGNMENT GUIDES */}
           {showGuides && alignGuides.x !== null && (
             <line
@@ -3453,6 +3639,9 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
                   { label: 'Académico (1220×760)', w: 1220, h: 760 },
                   { label: 'PowerPoint 16:9 (1280×720)', w: 1280, h: 720 },
                   { label: 'Full HD 16:9 (1920×1080)', w: 1920, h: 1080 },
+                  { label: 'Nature · 1 col (89 mm · 700×520)', w: 700, h: 520 },
+                  { label: 'Nature · 2 col (183 mm · 1440×860)', w: 1440, h: 860 },
+                  { label: 'Cell / Science · 2 col (178 mm · 1400×920)', w: 1400, h: 920 },
                   { label: 'Cuadrado figura (1000×1000)', w: 1000, h: 1000 },
                   { label: 'A4 Vertical (860×1120)', w: 860, h: 1120 },
                 ].map((pr) => (

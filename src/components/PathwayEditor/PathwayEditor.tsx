@@ -1,16 +1,19 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User } from '@supabase/supabase-js';
 import {
   Activity,
   AlignCenterHorizontal,
   Atom,
+  ChevronDown,
   Code2,
   Dna,
   FileJson,
+  FlaskConical,
   FolderOpen,
   Grid3X3,
   Magnet,
   Moon,
+  Presentation,
   Ruler,
   Shapes,
   Sun,
@@ -42,14 +45,15 @@ import {
 import { decodeSvgDataUrl, parseImportedSvg } from '../../utils/exportImportedSvg';
 import { buildStandalonePathwaySvg } from '../../utils/exportPathwaySvg';
 import {
+  CommunityTemplateEntry,
+  fetchCommunityTemplates,
+} from '../../utils/githubIcons';
+import {
   importImageFileToCanvasAsset,
   isRasterImageFile,
   isSpectrumFile,
   isSvgFile,
 } from '../../utils/imageImporter';
-import { CloudSyncModal } from '../CloudSyncModal';
-import { ExportModal } from '../ExportModal';
-import { VideoExportModal } from '../VideoExportModal';
 import { LinePresetAction } from './LinesFlyoutMenu';
 import { PathwayCanvas, SelectionTarget } from './PathwayCanvas';
 import {
@@ -58,12 +62,38 @@ import {
   PathwayInspector,
 } from './PathwayInspector';
 import { PathwayToolbar } from './PathwayToolbar';
-import { PdbImportModal } from './PdbImportModal';
-import { ShapeGalleryModal } from './ShapeGalleryModal';
 import { SlideStrip } from './SlideStrip';
-import { SpectrumImportModal } from './SpectrumImportModal';
 import { SvgLayersDrawer } from './SvgLayersDrawer';
 import { TimelineBar } from './TimelineBar';
+
+// Lazy-loaded heavy modals & exporters (cuts initial bundle size dramatically on GitHub Pages!)
+const CloudSyncModal = lazy(() =>
+  import('../CloudSyncModal').then((m) => ({ default: m.CloudSyncModal }))
+);
+const ExportModal = lazy(() =>
+  import('../ExportModal').then((m) => ({ default: m.ExportModal }))
+);
+const VideoExportModal = lazy(() =>
+  import('../VideoExportModal').then((m) => ({ default: m.VideoExportModal }))
+);
+const PdbImportModal = lazy(() =>
+  import('./PdbImportModal').then((m) => ({ default: m.PdbImportModal }))
+);
+const ShapeGalleryModal = lazy(() =>
+  import('./ShapeGalleryModal').then((m) => ({ default: m.ShapeGalleryModal }))
+);
+const SpectrumImportModal = lazy(() =>
+  import('./SpectrumImportModal').then((m) => ({ default: m.SpectrumImportModal }))
+);
+const Molecule2dModal = lazy(() =>
+  import('./Molecule2dModal').then((m) => ({ default: m.Molecule2dModal }))
+);
+const PlasmidModal = lazy(() =>
+  import('./PlasmidModal').then((m) => ({ default: m.PlasmidModal }))
+);
+const PresentationOverlay = lazy(() =>
+  import('./PresentationOverlay').then((m) => ({ default: m.PresentationOverlay }))
+);
 
 const BLANK_PROJECT: PathwayProject = {
   id: 'blank-pathway',
@@ -235,7 +265,15 @@ export const PathwayEditor: React.FC = () => {
   const [isGalleryOpen, setIsGalleryOpen] = useState(false);
   const [isPdbOpen, setIsPdbOpen] = useState(false);
   const [isSpectrumOpen, setIsSpectrumOpen] = useState(false);
+  const [isMoleculeOpen, setIsMoleculeOpen] = useState(false);
+  const [isPlasmidOpen, setIsPlasmidOpen] = useState(false);
+  const [isPresenting, setIsPresenting] = useState(false);
+  const [isScienceMenuOpen, setIsScienceMenuOpen] = useState(false);
   const [pendingSpectrumFile, setPendingSpectrumFile] = useState<File | null>(null);
+  const [copiedStyle, setCopiedStyle] = useState<Partial<PathwayNode> | null>(null);
+  const [communityTemplates, setCommunityTemplates] = useState<CommunityTemplateEntry[]>(
+    []
+  );
   const [isPlaying, setIsPlaying] = useState(true);
   const [playbackMode, setPlaybackMode] = useState<PlaybackMode>('continuous');
   const [currentStep, setCurrentStep] = useState(1);
@@ -268,6 +306,15 @@ export const PathwayEditor: React.FC = () => {
       setSelectedNodeIds([sel.id]);
     } else {
       setSelectedNodeIds([]);
+    }
+  }, []);
+
+  const handleSelectNodeIds = useCallback((ids: string[]) => {
+    setSelectedNodeIds(ids);
+    if (ids.length > 0) {
+      setSelectionState({ type: 'node', id: ids[ids.length - 1] });
+    } else {
+      setSelectionState(null);
     }
   }, []);
 
@@ -898,6 +945,143 @@ export const PathwayEditor: React.FC = () => {
     [handleChangeProject]
   );
 
+  // Discover community templates from DotStefano/SVGlab-icons/Templates/*.json
+  useEffect(() => {
+    void fetchCommunityTemplates().then(setCommunityTemplates);
+  }, []);
+
+  const handleGroupSelection = useCallback(() => {
+    if (selectedNodeIds.length < 2) return;
+    const grpId = `grp-${Date.now()}`;
+    const idSet = new Set(selectedNodeIds);
+    handleChangeProject(
+      (prev) => ({
+        ...prev,
+        nodes: prev.nodes.map((n) => (idSet.has(n.id) ? { ...n, groupId: grpId } : n)),
+      }),
+      true
+    );
+  }, [selectedNodeIds, handleChangeProject]);
+
+  const handleUngroupSelection = useCallback(() => {
+    const activeIds =
+      selectedNodeIds.length > 0
+        ? selectedNodeIds
+        : selection?.type === 'node'
+        ? [selection.id]
+        : [];
+    if (activeIds.length === 0) return;
+    const grpIds = new Set(
+      project.nodes
+        .filter((n) => activeIds.includes(n.id) && n.groupId)
+        .map((n) => n.groupId as string)
+    );
+    if (grpIds.size === 0) return;
+    handleChangeProject(
+      (prev) => ({
+        ...prev,
+        nodes: prev.nodes.map((n) =>
+          n.groupId && grpIds.has(n.groupId) ? { ...n, groupId: undefined } : n
+        ),
+      }),
+      true
+    );
+  }, [selectedNodeIds, selection, project.nodes, handleChangeProject]);
+
+  const handleDuplicateSelection = useCallback(() => {
+    if (selectedNodeIds.length > 0) {
+      const stamp = Date.now();
+      const idSet = new Set(selectedNodeIds);
+      const targets = project.nodes.filter((n) => idSet.has(n.id));
+      if (targets.length === 0) return;
+      const newGrp =
+        targets.length > 1 && targets.every((t) => t.groupId && t.groupId === targets[0].groupId)
+          ? `grp-${stamp}`
+          : undefined;
+      const clones: PathwayNode[] = targets.map((n, idx) => ({
+        ...n,
+        id: `node-${stamp}-${idx}`,
+        x: n.x + 28,
+        y: n.y + 28,
+        groupId: newGrp,
+      }));
+      handleChangeProject(
+        (prev) => ({ ...prev, nodes: [...prev.nodes, ...clones] }),
+        true
+      );
+      handleSelectNodeIds(clones.map((c) => c.id));
+    } else if (selection?.type === 'svg-layer') {
+      const layer = (project.svgLayers || []).find((l) => l.id === selection.layerId);
+      if (!layer) return;
+      const copy: ImportedSvgLayer = {
+        ...layer,
+        id: `svg-layer-${Date.now()}`,
+        name: `${layer.name} (copia)`,
+        x: layer.x + 28,
+        y: layer.y + 28,
+        configs: { ...layer.configs },
+        elements: layer.elements.map((e) => ({ ...e })),
+      };
+      handleChangeProject(
+        (prev) => ({ ...prev, svgLayers: [...(prev.svgLayers || []), copy] }),
+        true
+      );
+      setSelection({ type: 'svg-layer', layerId: copy.id });
+    }
+  }, [selectedNodeIds, selection, project.nodes, project.svgLayers, handleChangeProject, handleSelectNodeIds, setSelection]);
+
+  const handleCopyStyle = useCallback((node: PathwayNode) => {
+    setCopiedStyle({
+      color: node.color,
+      fillType: node.fillType,
+      fillOpacity: node.fillOpacity,
+      gradientStops: node.gradientStops,
+      gradientColor2: node.gradientColor2,
+      gradientAngle: node.gradientAngle,
+      radialOrigin: node.radialOrigin,
+      patternKind: node.patternKind,
+      patternScale: node.patternScale,
+      borderColor: node.borderColor,
+      borderOpacity: node.borderOpacity,
+      borderWidth: node.borderWidth,
+      borderStyle: node.borderStyle,
+      borderDashLength: node.borderDashLength,
+      borderDashGap: node.borderDashGap,
+      shadowKind: node.shadowKind,
+      shadowColor: node.shadowColor,
+      shadowBlur: node.shadowBlur,
+      shadowOpacity: node.shadowOpacity,
+      glowEnabled: node.glowEnabled,
+      glowColor: node.glowColor,
+      glowRadius: node.glowRadius,
+      glowIntensity: node.glowIntensity,
+      textColor: node.textColor,
+      fontFamily: node.fontFamily,
+      fontSize: node.fontSize,
+      fontWeight: node.fontWeight,
+      fontStyle: node.fontStyle,
+    });
+  }, []);
+
+  const handlePasteStyle = useCallback(() => {
+    if (!copiedStyle) return;
+    const ids =
+      selectedNodeIds.length > 0
+        ? selectedNodeIds
+        : selection?.type === 'node'
+        ? [selection.id]
+        : [];
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    handleChangeProject(
+      (prev) => ({
+        ...prev,
+        nodes: prev.nodes.map((n) => (idSet.has(n.id) ? { ...n, ...copiedStyle } : n)),
+      }),
+      true
+    );
+  }, [copiedStyle, selectedNodeIds, selection, handleChangeProject]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -907,6 +1091,44 @@ export const PathwayEditor: React.FC = () => {
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT');
       if (isInput) return;
+
+      if (e.key === 'F5') {
+        e.preventDefault();
+        setIsPresenting(true);
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.altKey && e.key.toLowerCase() === 'c') {
+        if (selection?.type === 'node') {
+          const n = project.nodes.find((item) => item.id === selection.id);
+          if (n) {
+            e.preventDefault();
+            handleCopyStyle(n);
+          }
+        }
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.altKey && e.key.toLowerCase() === 'v') {
+        if (copiedStyle) {
+          e.preventDefault();
+          handlePasteStyle();
+        }
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        if (e.shiftKey) handleUngroupSelection();
+        else handleGroupSelection();
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        handleDuplicateSelection();
+        return;
+      }
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
@@ -996,6 +1218,9 @@ export const PathwayEditor: React.FC = () => {
       if (key === 'v') {
         setPendingEdgePreset(null);
         setActiveTool('select');
+      } else if (key === 'h') {
+        setPendingEdgePreset(null);
+        setActiveTool('pan');
       } else if (key === 't') setActiveTool('add-text');
       else if (key === 'g') setIsGalleryOpen((o) => !o);
       else if (key === 'm') setActiveTool('add-metabolite');
@@ -1027,6 +1252,13 @@ export const PathwayEditor: React.FC = () => {
     setSelection,
     playbackMode,
     maxStep,
+    copiedStyle,
+    project.nodes,
+    handleCopyStyle,
+    handlePasteStyle,
+    handleGroupSelection,
+    handleUngroupSelection,
+    handleDuplicateSelection,
   ]);
 
   const handleSaveJson = () => {
@@ -1090,7 +1322,7 @@ export const PathwayEditor: React.FC = () => {
 
   const svgLayers = project.svgLayers || [];
 
-  const handleTemplateSelect = (val: string) => {
+  const handleTemplateSelect = async (val: string) => {
     if (val === SIGNALING_TEMPLATE.id) loadTemplate(SIGNALING_TEMPLATE);
     else if (val === GLYCOLYSIS_TEMPLATE.id) loadTemplate(GLYCOLYSIS_TEMPLATE);
     else if (val === KREBS_TEMPLATE.id) loadTemplate(KREBS_TEMPLATE);
@@ -1098,6 +1330,28 @@ export const PathwayEditor: React.FC = () => {
     else if (val === 'template-respiration-svg')
       loadTemplate(buildRespirationUnifiedTemplate(), true);
     else if (val === BLANK_PROJECT.id) loadTemplate(BLANK_PROJECT);
+    else {
+      const comm = communityTemplates.find((c) => c.id === val);
+      if (comm) {
+        try {
+          const resp = await fetch(comm.url);
+          if (!resp.ok) throw new Error('No se pudo descargar la plantilla.');
+          const parsed = await resp.json();
+          if (parsed && Array.isArray(parsed.slides) && parsed.slides.length > 0) {
+            setHistory((h) => [...h.slice(-29), cloneSlides(slides)]);
+            setFuture([]);
+            setSlides(parsed.slides);
+            setActiveSlideIndex(0);
+            setSelection(null);
+            setCurrentStep(1);
+          } else if (parsed && Array.isArray(parsed.nodes)) {
+            loadTemplate(parsed as PathwayProject);
+          }
+        } catch {
+          setSvgError(`No se pudo cargar la plantilla comunitaria "${comm.name}".`);
+        }
+      }
+    }
   };
 
   return (
@@ -1135,6 +1389,15 @@ export const PathwayEditor: React.FC = () => {
               Plantilla: Cadena Respiratoria (SVG)
             </option>
             <option value={BLANK_PROJECT.id}>+ Figura nueva en blanco</option>
+            {communityTemplates.length > 0 && (
+              <optgroup label="Plantillas de la comunidad (SVGlab-icons)">
+                {communityTemplates.map((ct) => (
+                  <option key={ct.id} value={ct.id}>
+                    Comunidad: {ct.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </div>
 
@@ -1243,31 +1506,93 @@ export const PathwayEditor: React.FC = () => {
           <button
             className="chip-btn"
             onClick={() => setIsGalleryOpen(true)}
-            title="Abrir galería de formas, receptores, células y categorías (G)"
+            title="Abrir galería de formas, receptores, células, Bioicons y repositorios (G)"
           >
             <Shapes size={13} />
             <span>Galería</span>
           </button>
 
-          <button
-            className="chip-btn"
-            onClick={() => setIsPdbOpen(true)}
-            title="Importar estructura proteica 3D (.pdb / RCSB)"
-          >
-            <Atom size={13} />
-            <span>PDB 3D</span>
-          </button>
+          {/* Compact Scientific Generators Dropdown: PDB 3D, 2D Molecules, Spectra, Plasmids */}
+          <div className="science-menu-wrap">
+            <button
+              className={`chip-btn ${isScienceMenuOpen ? 'active' : ''}`}
+              onClick={() => setIsScienceMenuOpen((v) => !v)}
+              title="Herramientas científicas: PDB 3D, Moléculas 2D (SMILES), Espectros IR/RMN/MS, Plásmidos"
+            >
+              <FlaskConical size={13} />
+              <span>Ciencia</span>
+              <ChevronDown size={12} />
+            </button>
+
+            {isScienceMenuOpen && (
+              <div
+                className="science-dropdown"
+                onMouseLeave={() => setIsScienceMenuOpen(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsScienceMenuOpen(false);
+                    setIsMoleculeOpen(true);
+                  }}
+                >
+                  <FlaskConical size={14} />
+                  <div>
+                    <strong>Molécula 2D (SMILES / PubChem)</strong>
+                    <span>Estructura química vectorial estilo ACS</span>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsScienceMenuOpen(false);
+                    setIsPdbOpen(true);
+                  }}
+                >
+                  <Atom size={14} />
+                  <div>
+                    <strong>Proteína 3D (.pdb / RCSB)</strong>
+                    <span>Ribbon, superficie y rotación 3D a SVG</span>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsScienceMenuOpen(false);
+                    setPendingSpectrumFile(null);
+                    setIsSpectrumOpen(true);
+                  }}
+                >
+                  <Activity size={14} />
+                  <div>
+                    <strong>Espectro (IR / RMN / UV-Vis / MS)</strong>
+                    <span>Importar .jdx, .dx, .csv o plantillas</span>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsScienceMenuOpen(false);
+                    setIsPlasmidOpen(true);
+                  }}
+                >
+                  <Dna size={14} />
+                  <div>
+                    <strong>Plásmido / Operón (Mapa genético)</strong>
+                    <span>Vectores circulares, CRISPR y operones</span>
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
 
           <button
             className="chip-btn"
-            onClick={() => {
-              setPendingSpectrumFile(null);
-              setIsSpectrumOpen(true);
-            }}
-            title="Importar espectro científico vectorial: IR / FTIR, RMN (NMR), UV-Vis, MS (.jdx, .dx, .csv)"
+            onClick={() => setIsPresenting(true)}
+            title="Modo Presentación en pantalla completa (F5)"
           >
-            <Activity size={13} />
-            <span>Espectro</span>
+            <Presentation size={13} />
+            <span>Presentar</span>
           </button>
 
           <button
@@ -1364,10 +1689,12 @@ export const PathwayEditor: React.FC = () => {
 
         {isLayersOpen && (
           <SvgLayersDrawer
-            layers={svgLayers}
+            project={project}
             selection={selection}
+            selectedNodeIds={selectedNodeIds}
             onSelect={setSelection}
             onDeleteLayer={handleDeleteSvgLayer}
+            onChangeProject={handleChangeProject}
             onUploadSvgClick={() => svgInputRef.current?.click()}
             onPasteSvgClick={() => {
               setPasteBuffer('');
@@ -1384,6 +1711,7 @@ export const PathwayEditor: React.FC = () => {
           selection={selection}
           selectedNodeIds={selectedNodeIds}
           onSelect={setSelection}
+          onSelectNodeIds={handleSelectNodeIds}
           onToggleSelectNodeId={handleToggleSelectNodeId}
           onClearFocusRegion={handleClearFocus}
           onChangeProject={handleChangeProject}
@@ -1418,6 +1746,11 @@ export const PathwayEditor: React.FC = () => {
           onFocusSelection={handleFocusSelection}
           onClearFocus={handleClearFocus}
           onConvertSvgNodeToLayer={handleConvertSvgNodeToLayer}
+          hasCopiedStyle={Boolean(copiedStyle)}
+          onCopyStyle={handleCopyStyle}
+          onPasteStyle={handlePasteStyle}
+          onGroupSelection={handleGroupSelection}
+          onUngroupSelection={handleUngroupSelection}
           onChangeProject={handleChangeProject}
         />
       </div>
@@ -1450,62 +1783,123 @@ export const PathwayEditor: React.FC = () => {
         onOpenVideoExport={() => setIsVideoExportOpen(true)}
       />
 
-      <ShapeGalleryModal
-        key={galleryRefreshKey}
-        isOpen={isGalleryOpen}
-        onClose={() => setIsGalleryOpen(false)}
-        selectedNode={
-          selection?.type === 'node'
-            ? project.nodes.find((n) => n.id === selection.id)
-            : undefined
-        }
-        onInsertNodePreset={handleInsertNodePreset}
-        onInsertCompartmentStyle={handleInsertCompartmentStyle}
-        onImportSvgCode={importRawSvgIntoCanvas}
-      />
+      <Suspense fallback={null}>
+        {isGalleryOpen && (
+          <ShapeGalleryModal
+            key={galleryRefreshKey}
+            isOpen={isGalleryOpen}
+            onClose={() => setIsGalleryOpen(false)}
+            selectedNode={
+              selection?.type === 'node'
+                ? project.nodes.find((n) => n.id === selection.id)
+                : undefined
+            }
+            onInsertNodePreset={handleInsertNodePreset}
+            onInsertCompartmentStyle={handleInsertCompartmentStyle}
+            onImportSvgCode={importRawSvgIntoCanvas}
+          />
+        )}
 
-      <PdbImportModal
-        isOpen={isPdbOpen}
-        onClose={() => setIsPdbOpen(false)}
-        onInsertPdbNode={handleInsertNodePreset}
-      />
+        {isPdbOpen && (
+          <PdbImportModal
+            isOpen={isPdbOpen}
+            onClose={() => setIsPdbOpen(false)}
+            onInsertPdbNode={handleInsertNodePreset}
+          />
+        )}
 
-      <SpectrumImportModal
-        isOpen={isSpectrumOpen}
-        initialFile={pendingSpectrumFile}
-        onClose={() => {
-          setIsSpectrumOpen(false);
-          setPendingSpectrumFile(null);
-        }}
-        onInsertSpectrumSvg={importRawSvgIntoCanvas}
-      />
+        {isSpectrumOpen && (
+          <SpectrumImportModal
+            isOpen={isSpectrumOpen}
+            initialFile={pendingSpectrumFile}
+            onClose={() => {
+              setIsSpectrumOpen(false);
+              setPendingSpectrumFile(null);
+            }}
+            onInsertSpectrumSvg={importRawSvgIntoCanvas}
+          />
+        )}
 
-      <CloudSyncModal
-        isOpen={isCloudOpen}
-        onClose={() => setIsCloudOpen(false)}
-        user={cloudUser}
-        slides={slides}
-        activeCloudProjectId={activeCloudProjectId}
-        activeCloudProjectTitle={activeCloudProjectTitle}
-        onLoadedCloudProject={(rec: CloudProjectRecord) => {
-          if (Array.isArray(rec.slides) && rec.slides.length > 0) {
-            setHistory((h) => [...h.slice(-29), cloneSlides(slides)]);
-            setFuture([]);
-            setSlides(rec.slides);
-            setActiveSlideIndex(0);
-            setSelection(null);
-            setCurrentStep(1);
-            setActiveCloudProjectId(rec.id);
-            setActiveCloudProjectTitle(rec.title);
-          }
-        }}
-        onSavedCloudProject={(rec: CloudProjectRecord) => {
-          setActiveCloudProjectId(rec.id);
-          setActiveCloudProjectTitle(rec.title);
-        }}
-        onUserChanged={setCloudUser}
-        onLibraryPulled={() => setGalleryRefreshKey((k) => k + 1)}
-      />
+        {isMoleculeOpen && (
+          <Molecule2dModal
+            isOpen={isMoleculeOpen}
+            onClose={() => setIsMoleculeOpen(false)}
+            onInsertMoleculeSvg={importRawSvgIntoCanvas}
+          />
+        )}
+
+        {isPlasmidOpen && (
+          <PlasmidModal
+            isOpen={isPlasmidOpen}
+            onClose={() => setIsPlasmidOpen(false)}
+            onInsertGeneticSvg={importRawSvgIntoCanvas}
+          />
+        )}
+
+        {isCloudOpen && (
+          <CloudSyncModal
+            isOpen={isCloudOpen}
+            onClose={() => setIsCloudOpen(false)}
+            user={cloudUser}
+            slides={slides}
+            activeCloudProjectId={activeCloudProjectId}
+            activeCloudProjectTitle={activeCloudProjectTitle}
+            onLoadedCloudProject={(rec: CloudProjectRecord) => {
+              if (Array.isArray(rec.slides) && rec.slides.length > 0) {
+                setHistory((h) => [...h.slice(-29), cloneSlides(slides)]);
+                setFuture([]);
+                setSlides(rec.slides);
+                setActiveSlideIndex(0);
+                setSelection(null);
+                setCurrentStep(1);
+                setActiveCloudProjectId(rec.id);
+                setActiveCloudProjectTitle(rec.title);
+              }
+            }}
+            onSavedCloudProject={(rec: CloudProjectRecord) => {
+              setActiveCloudProjectId(rec.id);
+              setActiveCloudProjectTitle(rec.title);
+            }}
+            onUserChanged={setCloudUser}
+            onLibraryPulled={() => setGalleryRefreshKey((k) => k + 1)}
+          />
+        )}
+
+        {isExportOpen && (
+          <ExportModal
+            isOpen={isExportOpen}
+            onClose={() => setIsExportOpen(false)}
+            title="Exportar Figura Vectorial y Publicación HD"
+            fileName={`${project.id || 'via-biologica'}-animada.svg`}
+            showPathwayOptions
+            initialMode={playbackMode}
+            generateSvg={generateExportSvg}
+          />
+        )}
+
+        {isVideoExportOpen && (
+          <VideoExportModal
+            isOpen={isVideoExportOpen}
+            onClose={() => setIsVideoExportOpen(false)}
+            project={project}
+            slides={slides}
+            currentStep={currentStep}
+            maxStep={maxStep}
+            globalSpeed={globalSpeed}
+          />
+        )}
+
+        {isPresenting && (
+          <PresentationOverlay
+            slides={slides}
+            initialSlideIndex={activeSlideIndex}
+            globalSpeed={globalSpeed}
+            svgPathLengths={svgPathLengths}
+            onMeasuredSvgLengths={handleMeasuredSvgLengths}
+            onClose={() => setIsPresenting(false)}
+          />
+        )}
+      </Suspense>
 
       {/* Paste SVG Modal */}
       {isPasteModalOpen && (
@@ -1560,26 +1954,6 @@ export const PathwayEditor: React.FC = () => {
           </div>
         </div>
       )}
-
-      <ExportModal
-        isOpen={isExportOpen}
-        onClose={() => setIsExportOpen(false)}
-        title="Exportar Figura Vectorial Animada"
-        fileName={`${project.id || 'via-biologica'}-animada.svg`}
-        showPathwayOptions
-        initialMode={playbackMode}
-        generateSvg={generateExportSvg}
-      />
-
-      <VideoExportModal
-        isOpen={isVideoExportOpen}
-        onClose={() => setIsVideoExportOpen(false)}
-        project={project}
-        slides={slides}
-        currentStep={currentStep}
-        maxStep={maxStep}
-        globalSpeed={globalSpeed}
-      />
     </div>
   );
 };

@@ -18,6 +18,7 @@ import {
   Atom,
   Bold,
   BookOpen,
+  ClipboardPaste,
   Copy,
   Eye,
   EyeOff,
@@ -26,8 +27,10 @@ import {
   FlipVertical2,
   Focus,
   GitBranch,
+  Group,
   Italic,
   Lock,
+  Paintbrush,
   Palette,
   Plus,
   RotateCcw,
@@ -42,6 +45,7 @@ import {
   Trash2,
   Type,
   Underline,
+  Ungroup,
   Unlock,
   Wand2,
   Waves,
@@ -111,6 +115,11 @@ interface PathwayInspectorProps {
   onFocusSelection: () => void;
   onClearFocus: () => void;
   onConvertSvgNodeToLayer?: (node: PathwayNode) => void;
+  hasCopiedStyle?: boolean;
+  onCopyStyle?: (node: PathwayNode) => void;
+  onPasteStyle?: () => void;
+  onGroupSelection?: () => void;
+  onUngroupSelection?: () => void;
   onChangeProject: (
     updater: (prev: PathwayProject) => PathwayProject,
     recordHistory?: boolean
@@ -213,6 +222,11 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
   onFocusSelection,
   onClearFocus,
   onConvertSvgNodeToLayer,
+  hasCopiedStyle,
+  onCopyStyle,
+  onPasteStyle,
+  onGroupSelection,
+  onUngroupSelection,
   onChangeProject,
 }) => {
   const [nodeTab, setNodeTab] = useState<NodeTab>('shape');
@@ -1439,10 +1453,28 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
             </span>
           </div>
           <div className="inspector-header-actions">
+            {onCopyStyle && (
+              <button
+                className="icon-btn"
+                onClick={() => onCopyStyle(selectedNode)}
+                title="Copiar estilo (Alt+Cmd/Ctrl+C)"
+              >
+                <Paintbrush size={13} />
+              </button>
+            )}
+            {onPasteStyle && hasCopiedStyle && (
+              <button
+                className="icon-btn"
+                onClick={onPasteStyle}
+                title="Pegar estilo copiado (Alt+Cmd/Ctrl+V)"
+              >
+                <ClipboardPaste size={13} />
+              </button>
+            )}
             <button
               className="icon-btn"
               onClick={() => duplicateNode(selectedNode)}
-              title="Duplicar"
+              title="Duplicar (Cmd/Ctrl+D)"
             >
               <Copy size={14} />
             </button>
@@ -1455,6 +1487,41 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
             </button>
           </div>
         </div>
+
+        {(selectedNodeIds.length > 1 || Boolean(selectedNode.groupId)) &&
+          (onGroupSelection || onUngroupSelection) && (
+            <div className="group-action-bar">
+              <span className="small-muted">
+                {selectedNodeIds.length > 1
+                  ? `${selectedNodeIds.length} seleccionados`
+                  : 'Grupo activo'}
+              </span>
+              <div className="group-action-btns">
+                {selectedNodeIds.length > 1 && onGroupSelection && (
+                  <button
+                    type="button"
+                    className="mini-action-btn"
+                    onClick={onGroupSelection}
+                    title="Agrupar selección (Cmd/Ctrl+G)"
+                  >
+                    <Group size={12} />
+                    <span>Agrupar</span>
+                  </button>
+                )}
+                {Boolean(selectedNode.groupId) && onUngroupSelection && (
+                  <button
+                    type="button"
+                    className="mini-action-btn"
+                    onClick={onUngroupSelection}
+                    title="Desagrupar (Cmd/Ctrl+Shift+G)"
+                  >
+                    <Ungroup size={12} />
+                    <span>Desagrupar</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
         {/* Clean 3-Tab Switcher */}
         <div className="inspector-tabs">

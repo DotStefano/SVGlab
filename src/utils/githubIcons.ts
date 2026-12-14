@@ -408,3 +408,85 @@ export async function fetchIconAsDataUrl(url: string): Promise<string> {
     return url;
   }
 }
+
+// ==================== COMMUNITY TEMPLATES FROM SVGLAB-ICONS REPO ====================
+
+export interface CommunityTemplateEntry {
+  id: string;
+  name: string;
+  path: string;
+  url: string;
+}
+
+const COMMUNITY_TPL_CACHE_KEY = 'svglab_community_templates_v1';
+const COMMUNITY_TPL_TTL_MS = 15 * 60 * 1000;
+
+/**
+ * Discovers community JSON templates placed in `Templates/*.json` inside DotStefano/SVGlab-icons.
+ * Returns an empty array gracefully if the folder does not exist yet.
+ */
+export async function fetchCommunityTemplates(
+  repo = DEFAULT_ICONS_REPO,
+  forceRefresh = false
+): Promise<CommunityTemplateEntry[]> {
+  try {
+    if (!forceRefresh) {
+      const raw = localStorage.getItem(COMMUNITY_TPL_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          fetchedAt: number;
+          items: CommunityTemplateEntry[];
+        };
+        if (Date.now() - parsed.fetchedAt < COMMUNITY_TPL_TTL_MS) {
+          return parsed.items;
+        }
+      }
+    }
+  } catch {
+    // Ignore cache errors
+  }
+
+  for (const br of ['main', 'master']) {
+    try {
+      const resp = await fetch(
+        `https://api.github.com/repos/${repo}/git/trees/${br}?recursive=1`,
+        { headers: { Accept: 'application/vnd.github+json' } }
+      );
+      if (!resp.ok) continue;
+      const data = (await resp.json()) as {
+        tree?: { path: string; type: string }[];
+      };
+      const items: CommunityTemplateEntry[] = (data.tree || [])
+        .filter(
+          (e) =>
+            e.type === 'blob' &&
+            /^templates\/.+\.json$/i.test(e.path)
+        )
+        .map((e) => {
+          const fname = e.path.split('/').pop() || e.path;
+          return {
+            id: `comm-tpl-${e.path}`,
+            name: prettifyName(fname) || fname,
+            path: e.path,
+            url: `https://raw.githubusercontent.com/${repo}/${br}/${encodePathSegments(
+              e.path
+            )}`,
+          };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+      try {
+        localStorage.setItem(
+          COMMUNITY_TPL_CACHE_KEY,
+          JSON.stringify({ fetchedAt: Date.now(), items })
+        );
+      } catch {
+        // Ignore storage errors
+      }
+      return items;
+    } catch {
+      // Ignore network errors
+    }
+  }
+  return [];
+}

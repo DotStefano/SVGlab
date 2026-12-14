@@ -4,6 +4,7 @@ import {
   Box,
   CircleDot,
   Focus,
+  Hand,
   Layers,
   Microscope,
   MousePointer2,
@@ -83,7 +84,21 @@ export const PathwayToolbar: React.FC<PathwayToolbarProps> = ({
         >
           <MousePointer2 size={17} />
           <span>Cursor</span>
-          <span className="tool-tooltip">Seleccionar y manipular formas (V)</span>
+          <span className="tool-tooltip">
+            Seleccionar, caja de selección y manipular (V) · Espacio+arrastrar mueve el lienzo
+          </span>
+        </button>
+
+        <button
+          className={`dock-tile-btn ${activeTool === 'pan' && !openFlyout ? 'active' : ''}`}
+          onClick={() => {
+            setOpenFlyout(null);
+            onSelectTool('pan');
+          }}
+        >
+          <Hand size={17} />
+          <span>Mano</span>
+          <span className="tool-tooltip">Desplazar el lienzo (H o mantener Espacio)</span>
         </button>
 
         <button

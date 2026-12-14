@@ -94,6 +94,8 @@ export type ShapeKind =
   | 'circuit-led'
   | 'circuit-switch'
   | 'circuit-ground'
+  | 'pub-scale-bar'
+  | 'pub-panel-badge'
   | 'custom-svg'
   | 'custom-image';
 
@@ -235,6 +237,11 @@ export interface PathwayNode extends FillStyleProps {
   flipX?: boolean;
   /** Vertical mirror flip */
   flipY?: boolean;
+  /** Optional group id linking nodes that move and select together (Cmd/Ctrl+G) */
+  groupId?: string;
+  /** Layer visibility & lock state */
+  hidden?: boolean;
+  locked?: boolean;
   /** Optional explicit text tone ('dark' | 'light'); computed from fill luminance if omitted */
   textTone?: 'dark' | 'light';
   /** Optional explicit text hex color override */
@@ -364,6 +371,8 @@ export interface Compartment extends FillStyleProps {
   membraneFluid?: boolean;
   /** Fluid oscillation speed multiplier (0.3 to 2.5, default 1) */
   membraneFluidSpeed?: number;
+  hidden?: boolean;
+  locked?: boolean;
 }
 
 export interface ImportedSvgLayer {
@@ -382,6 +391,7 @@ export interface ImportedSvgLayer {
   glowColor?: string;
   glowRadius?: number;
   glowIntensity?: number;
+  hidden?: boolean;
   locked?: boolean;
   sanitizedSvg: string;
   elements: ParsedSvgElement[];
@@ -443,6 +453,7 @@ export interface PathwayProject {
 
 export type EditorTool =
   | 'select'
+  | 'pan'
   | 'add-text'
   | 'add-metabolite'
   | 'add-receptor'

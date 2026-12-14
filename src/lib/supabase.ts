@@ -183,6 +183,9 @@ export async function deleteCloudProject(
   if (error) throw new Error(error.message);
 }
 
+const GH_REPOS_SENTINEL_ID = '__svglab_gh_repos_v1__';
+const GH_REPOS_LOCAL_KEY = 'svglab_gh_repos_list_v1';
+
 export function readLocalLibrary(): CloudLibraryPayload {
   const safeParse = <T,>(key: string, fallback: T): T => {
     try {
@@ -192,9 +195,17 @@ export function readLocalLibrary(): CloudLibraryPayload {
       return fallback;
     }
   };
+  const cats = safeParse<CustomShapeCategory[]>(LIB_CATS_KEY, []).filter(
+    (c) => c.id !== GH_REPOS_SENTINEL_ID
+  );
+  const savedReposRaw = localStorage.getItem(GH_REPOS_LOCAL_KEY);
+  const packedCats: CustomShapeCategory[] = savedReposRaw
+    ? [...cats, { id: GH_REPOS_SENTINEL_ID, name: savedReposRaw }]
+    : cats;
+
   return {
     custom_shapes: safeParse<CustomShapeItem[]>(LIB_SHAPES_KEY, []),
-    custom_categories: safeParse<CustomShapeCategory[]>(LIB_CATS_KEY, []),
+    custom_categories: packedCats,
     custom_palettes: safeParse<string[]>(LIB_PALETTES_KEY, []),
   };
 }
@@ -205,7 +216,23 @@ export function writeLocalLibrary(lib: CloudLibraryPayload) {
       localStorage.setItem(LIB_SHAPES_KEY, JSON.stringify(lib.custom_shapes));
     }
     if (Array.isArray(lib.custom_categories)) {
-      localStorage.setItem(LIB_CATS_KEY, JSON.stringify(lib.custom_categories));
+      const repoEntry = lib.custom_categories.find(
+        (c) => c.id === GH_REPOS_SENTINEL_ID
+      );
+      if (repoEntry?.name) {
+        try {
+          const parsed = JSON.parse(repoEntry.name);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            localStorage.setItem(GH_REPOS_LOCAL_KEY, JSON.stringify(parsed));
+          }
+        } catch {
+          // Ignore malformed repo list
+        }
+      }
+      const cleanCats = lib.custom_categories.filter(
+        (c) => c.id !== GH_REPOS_SENTINEL_ID
+      );
+      localStorage.setItem(LIB_CATS_KEY, JSON.stringify(cleanCats));
     }
     if (Array.isArray(lib.custom_palettes) && lib.custom_palettes.length > 0) {
       localStorage.setItem(LIB_PALETTES_KEY, JSON.stringify(lib.custom_palettes));
