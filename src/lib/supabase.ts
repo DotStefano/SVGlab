@@ -1,9 +1,33 @@
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { createClient, SupabaseClient, User } from '@supabase/supabase-js';
 import {
   CustomShapeCategory,
   CustomShapeItem,
   PathwayProject,
 } from '../types/pathway';
+
+export function getUserDisplayName(user: User | null): string {
+  if (!user) return '';
+  const meta = user.user_metadata as
+    | { username?: string; full_name?: string; name?: string }
+    | undefined;
+  const candidate =
+    meta?.username?.trim() ||
+    meta?.full_name?.trim() ||
+    meta?.name?.trim();
+  if (candidate) return candidate;
+  if (user.email) return user.email.split('@')[0];
+  return 'Cuenta';
+}
+
+function normalizeSupabaseUrl(raw: string): string {
+  const trimmed = raw.trim();
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.origin;
+  } catch {
+    return trimmed.replace(/\/+$/, '');
+  }
+}
 
 const CONFIG_STORAGE_KEY = 'svglab_supabase_config_v1';
 
@@ -42,7 +66,11 @@ export function getSupabaseConfig(): SupabaseRuntimeConfig | null {
   const envUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
   const envKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
   if (envUrl && envKey) {
-    return { url: envUrl, anonKey: envKey, source: 'env' };
+    return {
+      url: normalizeSupabaseUrl(envUrl),
+      anonKey: envKey,
+      source: 'env',
+    };
   }
 
   try {
@@ -51,7 +79,7 @@ export function getSupabaseConfig(): SupabaseRuntimeConfig | null {
     const parsed = JSON.parse(raw) as { url?: string; anonKey?: string };
     if (parsed.url?.trim() && parsed.anonKey?.trim()) {
       return {
-        url: parsed.url.trim(),
+        url: normalizeSupabaseUrl(parsed.url),
         anonKey: parsed.anonKey.trim(),
         source: 'local',
       };

@@ -1,18 +1,20 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { User } from '@supabase/supabase-js';
 import {
+  Check,
   CheckCircle2,
-  Cloud,
   CloudDownload,
   CloudUpload,
   FolderOpen,
   Loader2,
   LogOut,
+  Pencil,
   Plus,
   RefreshCw,
   Save,
   Settings,
   Trash2,
+  UserCircle2,
   X,
 } from 'lucide-react';
 import {
@@ -21,6 +23,7 @@ import {
   deleteCloudProject,
   getSupabaseClient,
   getSupabaseConfig,
+  getUserDisplayName,
   listCloudProjects,
   pullCloudLibrary,
   pushCloudLibrary,
@@ -65,8 +68,13 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
 
   // Auth form
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const [usernameInput, setUsernameInput] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+
+  // Editable username when signed in
+  const [isEditingUsername, setIsEditingUsername] = useState(false);
+  const [editUsernameVal, setEditUsernameVal] = useState('');
 
   // Projects & status
   const [projects, setProjects] = useState<CloudProjectRecord[]>([]);
@@ -137,9 +145,11 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
         onUserChanged(data.user);
         setStatusMsg('Sesión iniciada correctamente.');
       } else {
+        const cleanUser = usernameInput.trim();
         const { data, error } = await c.auth.signUp({
           email: email.trim(),
           password,
+          options: cleanUser ? { data: { username: cleanUser } } : undefined,
         });
         if (error) throw error;
         if (data.session?.user) {
@@ -189,6 +199,31 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
     onUserChanged(null);
     setProjects([]);
     setStatusMsg('Sesión cerrada.');
+  };
+
+  const handleUpdateUsername = async () => {
+    const c = getSupabaseClient();
+    const nextName = editUsernameVal.trim();
+    if (!c || !user || !nextName) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const { data, error } = await c.auth.updateUser({
+        data: { username: nextName },
+      });
+      if (error) throw error;
+      if (data.user) onUserChanged(data.user);
+      setIsEditingUsername(false);
+      setStatusMsg(`Nombre de usuario actualizado a "${nextName}".`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo actualizar el nombre de usuario.'
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleSaveCurrent = async (asNew = false) => {
@@ -287,11 +322,11 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
       >
         <div className="modal-header">
           <div className="modal-title-wrap">
-            <Cloud size={18} className="accent-icon" />
+            <UserCircle2 size={19} className="accent-icon" />
             <div>
-              <h3>Nube SVGlab (Supabase)</h3>
+              <h3>Mi Cuenta · SVGlab</h3>
               <p className="modal-subtitle">
-                Guarda tus proyectos, slides, formas y paletas en la nube y accede desde cualquier PC
+                Guarda tus proyectos, slides, formas y paletas en tu cuenta para acceder desde cualquier PC
               </p>
             </div>
           </div>
@@ -384,6 +419,20 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
             </div>
 
             <form className="cloud-auth-form" onSubmit={handleEmailAuth}>
+              {authMode === 'signup' && (
+                <div className="field-group">
+                  <label>Nombre de usuario</label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={32}
+                    placeholder="Ej. Stefano / Dr. Simonetti"
+                    value={usernameInput}
+                    onChange={(e) => setUsernameInput(e.target.value)}
+                  />
+                </div>
+              )}
               <div className="field-group">
                 <label>Correo electrónico</label>
                 <input
@@ -427,11 +476,57 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
           /* 3. SIGNED-IN CLOUD DASHBOARD */
           <div className="cloud-dashboard">
             <div className="cloud-user-bar">
-              <div className="cloud-user-info">
-                <span className="cloud-dot-online" />
-                <span>
-                  Conectado como <b>{user.email}</b>
-                </span>
+              <div className="cloud-user-profile">
+                <div className="cloud-avatar">
+                  {getUserDisplayName(user).slice(0, 1).toUpperCase()}
+                </div>
+                <div className="cloud-user-details">
+                  {isEditingUsername ? (
+                    <div className="username-edit-inline">
+                      <input
+                        type="text"
+                        autoFocus
+                        maxLength={32}
+                        value={editUsernameVal}
+                        onChange={(e) => setEditUsernameVal(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleUpdateUsername();
+                          if (e.key === 'Escape') setIsEditingUsername(false);
+                        }}
+                      />
+                      <button
+                        className="icon-btn"
+                        disabled={busy}
+                        onClick={handleUpdateUsername}
+                        title="Guardar nombre"
+                      >
+                        <Check size={14} />
+                      </button>
+                      <button
+                        className="icon-btn"
+                        onClick={() => setIsEditingUsername(false)}
+                        title="Cancelar"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="username-display-row">
+                      <strong>{getUserDisplayName(user)}</strong>
+                      <button
+                        className="icon-btn mini-edit-user"
+                        onClick={() => {
+                          setEditUsernameVal(getUserDisplayName(user));
+                          setIsEditingUsername(true);
+                        }}
+                        title="Cambiar nombre de usuario"
+                      >
+                        <Pencil size={11} />
+                      </button>
+                    </div>
+                  )}
+                  <span className="cloud-user-email">{user.email}</span>
+                </div>
               </div>
               <button className="chip-btn" onClick={handleSignOut}>
                 <LogOut size={12} />

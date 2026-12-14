@@ -3,7 +3,6 @@ import { User } from '@supabase/supabase-js';
 import {
   AlignCenterHorizontal,
   Atom,
-  Cloud,
   Code2,
   Dna,
   FileJson,
@@ -15,6 +14,7 @@ import {
   Shapes,
   Sun,
   Upload,
+  UserCircle2,
   X,
 } from 'lucide-react';
 import { CIRCUIT_TEMPLATE } from '../../data/circuit';
@@ -25,6 +25,7 @@ import { SIGNALING_TEMPLATE } from '../../data/signaling';
 import {
   CloudProjectRecord,
   getSupabaseClient,
+  getUserDisplayName,
   saveCloudProject,
 } from '../../lib/supabase';
 import {
@@ -1069,12 +1070,16 @@ export const PathwayEditor: React.FC = () => {
             onClick={() => setIsCloudOpen(true)}
             title={
               cloudUser
-                ? `Conectado a la nube (${cloudUser.email}) · Ctrl/Cmd+S para guardar`
-                : 'Iniciar sesión en Supabase para guardar y abrir proyectos desde cualquier PC'
+                ? `Cuenta: ${getUserDisplayName(cloudUser)} (${cloudUser.email}) · Ctrl/Cmd+S para guardar`
+                : 'Iniciar sesión o crear cuenta para guardar proyectos en la nube'
             }
           >
-            <Cloud size={13} />
-            <span>{cloudUser ? 'Nube ✓' : 'Nube'}</span>
+            {cloudUser ? (
+              <span className="cloud-dot-online" />
+            ) : (
+              <UserCircle2 size={14} />
+            )}
+            <span>{cloudUser ? getUserDisplayName(cloudUser) : 'Cuenta'}</span>
           </button>
 
           <button
