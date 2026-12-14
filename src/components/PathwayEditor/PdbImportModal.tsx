@@ -16,6 +16,7 @@ import {
   PdbRenderStyle,
   renderPdbToSvg,
 } from '../../utils/pdbParser';
+import { sanitizeSvgMarkup } from '../../utils/sanitizeSvg';
 
 interface PdbImportModalProps {
   isOpen: boolean;
@@ -251,7 +252,7 @@ export const PdbImportModal: React.FC<PdbImportModalProps> = ({
               onPointerUp={() => {
                 dragRef.current = null;
               }}
-              dangerouslySetInnerHTML={{ __html: previewSvg }}
+              dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(previewSvg) }}
             />
             <div className="pdb-viewport-meta">
               <span>

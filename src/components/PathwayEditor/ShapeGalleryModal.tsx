@@ -49,6 +49,7 @@ import {
   importImageFileToCanvasAsset,
   isSvgFile,
 } from '../../utils/imageImporter';
+import { sanitizeSvgFragment } from '../../utils/sanitizeSvg';
 
 interface ShapeGalleryModalProps {
   isOpen: boolean;
@@ -210,7 +211,7 @@ function renderThumbSvg(preset: Partial<PathwayNode>) {
       <svg
         viewBox={isCallout ? '-31 -20 62 40' : '-30 -25 60 50'}
         className="gallery-thumb-svg"
-        dangerouslySetInnerHTML={{ __html: markup }}
+        dangerouslySetInnerHTML={{ __html: sanitizeSvgFragment(markup) }}
       />
     );
   }

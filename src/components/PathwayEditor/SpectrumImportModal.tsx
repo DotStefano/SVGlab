@@ -8,6 +8,7 @@ import {
   renderSpectrumToSvg,
   SpectrumPlotStyle,
 } from '../../utils/spectrumParser';
+import { sanitizeSvgMarkup } from '../../utils/sanitizeSvg';
 
 interface SpectrumImportModalProps {
   isOpen: boolean;
@@ -202,7 +203,7 @@ export const SpectrumImportModal: React.FC<SpectrumImportModalProps> = ({
           <div className="spectrum-preview-col">
             <div
               className="spectrum-svg-stage"
-              dangerouslySetInnerHTML={{ __html: rendered.svg }}
+              dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(rendered.svg) }}
             />
             <div className="pdb-viewport-meta">
               <span>

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { ImportedSvgLayer } from '../../types/pathway';
 import { buildSvgAnimatorStyles } from '../../utils/exportImportedSvg';
 import { getGlowCssFilter } from '../../utils/shapes';
+import { sanitizeSvgMarkup } from '../../utils/sanitizeSvg';
 
 interface ImportedSvgLayerNodeProps {
   layer: ImportedSvgLayer;
@@ -48,7 +49,7 @@ export const ImportedSvgLayerNode: React.FC<ImportedSvgLayerNodeProps> = ({
     }
 
     const parser = new DOMParser();
-    const doc = parser.parseFromString(layer.sanitizedSvg, 'image/svg+xml');
+    const doc = parser.parseFromString(sanitizeSvgMarkup(layer.sanitizedSvg), 'image/svg+xml');
     const parsedSvg = doc.querySelector('svg');
     if (!parsedSvg) return;
 

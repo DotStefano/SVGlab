@@ -1,4 +1,5 @@
 import { ParsedSvgElement, SvgElementAnimConfig } from '../types/svgAnimator';
+import { sanitizeSvgMarkup } from './sanitizeSvg';
 
 const DRAWABLE_TAGS = new Set([
   'path',
@@ -90,7 +91,16 @@ function elementToPathD(el: Element): string | undefined {
  */
 export function parseImportedSvg(rawSvg: string): ParsedSvgResult {
   const parser = new DOMParser();
-  const doc = parser.parseFromString(rawSvg, 'image/svg+xml');
+  const rawDoc = parser.parseFromString(rawSvg, 'image/svg+xml');
+  const rawSvgEl = rawDoc.querySelector('svg');
+  if (rawDoc.querySelector('parsererror') || !rawSvgEl) {
+    throw new Error(
+      'El archivo o código no es un SVG válido. Verifica que incluya una etiqueta <svg> bien formada.'
+    );
+  }
+  // Allow-list sanitize (DOMPurify) before anything else touches the markup.
+  const cleanSvg = sanitizeSvgMarkup(new XMLSerializer().serializeToString(rawSvgEl));
+  const doc = parser.parseFromString(cleanSvg, 'image/svg+xml');
   const parseError = doc.querySelector('parsererror');
   const svgEl = doc.querySelector('svg');
 

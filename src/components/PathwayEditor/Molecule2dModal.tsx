@@ -25,6 +25,7 @@ import {
   renderMolecule2DToSvg,
 } from '../../utils/molecule2d';
 import { ChemSketchCanvas } from './ChemSketchCanvas';
+import { sanitizeSvgMarkup } from '../../utils/sanitizeSvg';
 
 interface Molecule2dModalProps {
   isOpen: boolean;
@@ -372,7 +373,7 @@ export const Molecule2dModal: React.FC<Molecule2dModalProps> = ({
               <div className="chem-preview-wrap">
                 <div
                   className="spectrum-svg-stage mol-svg-stage"
-                  dangerouslySetInnerHTML={{ __html: svgMarkup }}
+                  dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(svgMarkup) }}
                 />
                 <div className="chem-preview-edit-bar">
                   <span className="small-muted">

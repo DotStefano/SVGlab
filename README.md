@@ -3,7 +3,7 @@
 <img src="docs/banner.svg" alt="SVGlab: estudio web de ilustración y animación científica" width="100%">
 
 [![Abrir SVGlab](https://img.shields.io/badge/▶_Abrir_SVGlab-0f1f4d?style=for-the-badge)](https://dotstefano.github.io/SVGlab/)
-[![Iconos](https://img.shields.io/badge/99_iconos-SVGlab--icons-10b981?style=for-the-badge)](https://github.com/DotStefano/SVGlab-icons)
+[![Iconos](https://img.shields.io/badge/+1000_iconos-SVGlab--icons-10b981?style=for-the-badge)](https://github.com/DotStefano/SVGlab-icons)
 
 ![React](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178c6?logo=typescript&logoColor=white)

@@ -67,6 +67,8 @@ import { PathwayToolbar } from './PathwayToolbar';
 import { SlideStrip } from './SlideStrip';
 import { SvgLayersDrawer } from './SvgLayersDrawer';
 import { TimelineBar } from './TimelineBar';
+import { sanitizeSlidesSvg } from '../../utils/sanitizeSvg';
+import { loadCommunityTemplate } from '../../utils/communityTemplates';
 
 // Lazy-loaded heavy modals & exporters (cuts initial bundle size dramatically on GitHub Pages!)
 const CloudSyncModal = lazy(() =>
@@ -238,7 +240,7 @@ export const PathwayEditor: React.FC = () => {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0 && parsed[0]?.nodes) {
-          return parsed;
+          return sanitizeSlidesSvg(parsed);
         }
       }
     } catch {
@@ -470,7 +472,7 @@ export const PathwayEditor: React.FC = () => {
   const loadTemplate = (template: PathwayProject, openLayers = false) => {
     setHistory((h) => [...h.slice(-29), cloneSlides(slides)]);
     setFuture([]);
-    const cloned = cloneProject(template);
+    const cloned = sanitizeSlidesSvg([cloneProject(template)])[0];
     setSlides((prev) =>
       prev.map((s, idx) => (idx === activeSlideIndex ? cloned : s))
     );
@@ -1330,12 +1332,12 @@ export const PathwayEditor: React.FC = () => {
         if (parsed && Array.isArray(parsed.slides) && parsed.slides.length > 0) {
           setHistory((h) => [...h.slice(-29), cloneSlides(slides)]);
           setFuture([]);
-          setSlides(parsed.slides);
+          setSlides(sanitizeSlidesSvg(parsed.slides));
           setActiveSlideIndex(0);
           setSelection(null);
           setCurrentStep(1);
         } else if (parsed && Array.isArray(parsed.nodes) && Array.isArray(parsed.edges)) {
-          loadTemplate(parsed as PathwayProject);
+          loadTemplate(sanitizeSlidesSvg([parsed as PathwayProject])[0]);
         } else {
           alert('El archivo JSON no tiene un formato válido.');
         }
@@ -1378,18 +1380,16 @@ export const PathwayEditor: React.FC = () => {
       const comm = communityTemplates.find((c) => c.id === val);
       if (comm) {
         try {
-          const resp = await fetch(comm.url);
-          if (!resp.ok) throw new Error('No se pudo descargar la plantilla.');
-          const parsed = await resp.json();
-          if (parsed && Array.isArray(parsed.slides) && parsed.slides.length > 0) {
+          const loaded = await loadCommunityTemplate(comm);
+          if (loaded.length > 1) {
             setHistory((h) => [...h.slice(-29), cloneSlides(slides)]);
             setFuture([]);
-            setSlides(parsed.slides);
+            setSlides(loaded);
             setActiveSlideIndex(0);
             setSelection(null);
             setCurrentStep(1);
-          } else if (parsed && Array.isArray(parsed.nodes)) {
-            loadTemplate(parsed as PathwayProject);
+          } else if (loaded[0]) {
+            loadTemplate(loaded[0], (loaded[0].svgLayers?.length ?? 0) > 0);
           }
         } catch {
           setSvgError(`No se pudo cargar la plantilla comunitaria "${comm.name}".`);
@@ -1889,7 +1889,7 @@ export const PathwayEditor: React.FC = () => {
               if (mode === 'new-slide') {
                 setHistory((h) => [...h.slice(-29), cloneSlides(slides)]);
                 setFuture([]);
-                const cloned = cloneProject(tpl);
+                const cloned = sanitizeSlidesSvg([cloneProject(tpl)])[0];
                 cloned.id = `slide-${Date.now()}`;
                 const nextIdx = slides.length;
                 setSlides((prev) => [...prev, cloned]);
@@ -1959,7 +1959,7 @@ export const PathwayEditor: React.FC = () => {
               if (Array.isArray(rec.slides) && rec.slides.length > 0) {
                 setHistory((h) => [...h.slice(-29), cloneSlides(slides)]);
                 setFuture([]);
-                setSlides(rec.slides);
+                setSlides(sanitizeSlidesSvg(rec.slides));
                 setActiveSlideIndex(0);
                 setSelection(null);
                 setCurrentStep(1);

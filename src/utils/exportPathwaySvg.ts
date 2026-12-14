@@ -40,6 +40,7 @@ import {
   getTextDecorationString,
   renderRichLineSvgInner,
 } from './textFormat';
+import { sanitizeSvgMarkup } from './sanitizeSvg';
 
 function escapeXml(str: string): string {
   return str
@@ -247,7 +248,7 @@ function renderImportedSvgLayer(
   );
 
   const parser = new DOMParser();
-  const doc = parser.parseFromString(layer.sanitizedSvg, 'image/svg+xml');
+  const doc = parser.parseFromString(sanitizeSvgMarkup(layer.sanitizedSvg), 'image/svg+xml');
   const svgEl = doc.querySelector('svg');
   if (!svgEl) {
     return { css: '', markup: '' };

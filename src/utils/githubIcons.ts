@@ -416,9 +416,11 @@ export interface CommunityTemplateEntry {
   name: string;
   path: string;
   url: string;
+  /** 'json' = saved SVGlab project, 'svg' = editable SVG figure */
+  kind?: 'json' | 'svg';
 }
 
-const COMMUNITY_TPL_CACHE_KEY = 'svglab_community_templates_v1';
+const COMMUNITY_TPL_CACHE_KEY = 'svglab_community_templates_v2';
 const COMMUNITY_TPL_TTL_MS = 15 * 60 * 1000;
 
 /**
@@ -460,7 +462,7 @@ export async function fetchCommunityTemplates(
         .filter(
           (e) =>
             e.type === 'blob' &&
-            /^templates\/.+\.json$/i.test(e.path)
+            /^templates\/.+\.(json|svg)$/i.test(e.path)
         )
         .map((e) => {
           const fname = e.path.split('/').pop() || e.path;
@@ -468,6 +470,7 @@ export async function fetchCommunityTemplates(
             id: `comm-tpl-${e.path}`,
             name: prettifyName(fname) || fname,
             path: e.path,
+            kind: /\.svg$/i.test(e.path) ? ('svg' as const) : ('json' as const),
             url: `https://raw.githubusercontent.com/${repo}/${br}/${encodePathSegments(
               e.path
             )}`,

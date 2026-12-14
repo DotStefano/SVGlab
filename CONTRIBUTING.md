@@ -27,7 +27,9 @@ Templates/Apoptosis_Intrinseca.json
 Templates/CRISPR_Cas9.json
 ```
 
-SVGlab detecta automáticamente todos los `.json` dentro de `Templates/` y los muestra en el selector de plantillas.
+También puedes subir una figura `.svg` editable (por ejemplo `960×540`) a `Templates/`: SVGlab la abre como una capa SVG animable.
+
+SVGlab detecta automáticamente todos los `.json` y `.svg` dentro de `Templates/` y los muestra en el selector de plantillas. Todo SVG que entra en el editor (importado, de plantillas, de proyectos `.json` o de la nube) se limpia con DOMPurify antes de mostrarse.
 
 ## 3. Contribuir con código a SVGlab
 

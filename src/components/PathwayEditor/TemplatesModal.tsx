@@ -20,6 +20,7 @@ import { buildRespirationUnifiedTemplate } from '../../data/respirationSvgTempla
 import { SIGNALING_TEMPLATE } from '../../data/signaling';
 import { PathwayProject } from '../../types/pathway';
 import { CommunityTemplateEntry } from '../../utils/githubIcons';
+import { loadCommunityTemplate } from '../../utils/communityTemplates';
 
 const CUSTOM_TEMPLATES_KEY = 'svglab_custom_templates_v1';
 
@@ -207,16 +208,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
     setLoadingCommId(entry.id);
     setError(null);
     try {
-      const resp = await fetch(entry.url);
-      if (!resp.ok) throw new Error('No se pudo descargar la plantilla.');
-      const parsed = await resp.json();
-      const proj: PathwayProject | null =
-        parsed && Array.isArray(parsed.slides) && parsed.slides[0]
-          ? parsed.slides[0]
-          : parsed && Array.isArray(parsed.nodes)
-          ? parsed
-          : null;
-      if (!proj) throw new Error('Formato JSON de plantilla no válido.');
+      const [proj] = await loadCommunityTemplate(entry);
       onApplyTemplate(proj, insertMode);
       onClose();
     } catch (err) {

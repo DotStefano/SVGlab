@@ -61,6 +61,7 @@ import {
 import { CanvasMinimap } from './CanvasMinimap';
 import { CanvasRulers } from './CanvasRulers';
 import { ImportedSvgLayerNode } from './ImportedSvgLayerNode';
+import { sanitizeSvgFragment } from '../../utils/sanitizeSvg';
 
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 4.0;
@@ -2996,7 +2997,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
                         ) : isCircuit ? (
                           <g
                             dangerouslySetInnerHTML={{
-                              __html: getCircuitShapeSvgMarkup(
+                              __html: sanitizeSvgFragment(getCircuitShapeSvgMarkup(
                                 node,
                                 borderColor === 'none'
                                   ? effectiveBgIsDark
@@ -3005,13 +3006,13 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
                                   : borderColor,
                                 nodeFillPaint === 'none' ? node.color : nodeFillPaint,
                                 nodeBorderWidth || 2
-                              ),
+                              )),
                             }}
                           />
                         ) : isComplexShape ? (
                           <g
                             dangerouslySetInnerHTML={{
-                              __html: getComplexShapeSvgMarkup(
+                              __html: sanitizeSvgFragment(getComplexShapeSvgMarkup(
                                 node,
                                 nodeFillPaint,
                                 borderColor === 'none'
@@ -3020,7 +3021,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
                                 nodeBorderWidth || 1.6,
                                 nodeFillOpacity,
                                 nodeBorderDash
-                              ),
+                              )),
                             }}
                           />
                         ) : polyPoints ? (

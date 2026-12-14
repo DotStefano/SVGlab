@@ -7,6 +7,7 @@ import {
   getDemoGeneticMap,
   renderGeneticMapToSvg,
 } from '../../utils/plasmidRenderer';
+import { sanitizeSvgMarkup } from '../../utils/sanitizeSvg';
 
 interface PlasmidModalProps {
   isOpen: boolean;
@@ -129,7 +130,7 @@ export const PlasmidModal: React.FC<PlasmidModalProps> = ({
           <div className="spectrum-preview-col">
             <div
               className="spectrum-svg-stage"
-              dangerouslySetInnerHTML={{ __html: svgMarkup }}
+              dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(svgMarkup) }}
             />
           </div>
 
