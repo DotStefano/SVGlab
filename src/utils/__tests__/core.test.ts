@@ -10,6 +10,13 @@ import {
   renderMolecule2DToSvg,
 } from '../molecule2d';
 import {
+  analyzeMoleculeWithOCL,
+  applyTemplateToMolecule,
+  cleanMolecule2DWithOCL,
+  computeAtomChemicalState,
+  parseSmilesOfflineWithOCL,
+} from '../chemEngine';
+import {
   getDemoGeneticMap,
   renderGeneticMapToSvg,
 } from '../plasmidRenderer';
@@ -107,6 +114,75 @@ describe('2D Chemical Molecule & Genetic Maps', () => {
     const lac = renderGeneticMapToSvg(getDemoGeneticMap('lac-operon'));
     expect(puc).toContain('plasmid-features');
     expect(lac).toContain('operon-features');
+  });
+
+  it('enforces real chemical valence rules and fuses aromatic rings', () => {
+    // Pentavalent carbon must trigger valence error
+    const badC = computeAtomChemicalState(
+      { id: 1, element: 'C', x: 0, y: 0 },
+      [
+        { from: 1, to: 2, order: 2 },
+        { from: 1, to: 3, order: 2 },
+        { from: 1, to: 4, order: 1 },
+      ]
+    );
+    expect(badC.valenceError).toBe(true);
+
+    // Pentavalent phosphate phosphorus (O=P(O)(O)O) is chemically valid with 0 implicit H
+    const goodP = computeAtomChemicalState(
+      { id: 1, element: 'P', x: 0, y: 0 },
+      [
+        { from: 1, to: 2, order: 2 },
+        { from: 1, to: 3, order: 1 },
+        { from: 1, to: 4, order: 1 },
+        { from: 1, to: 5, order: 1 },
+      ]
+    );
+    expect(goodP.valenceError).toBe(false);
+    expect(goodP.implicitH).toBe(0);
+
+    // Fuse benzene onto a benzene bond -> 10-carbon naphthalene with 11 bonds
+    const benz = applyTemplateToMolecule([], [], 'benzene', {
+      type: 'empty',
+      x: 200,
+      y: 200,
+    });
+    expect(benz.atoms).toHaveLength(6);
+    expect(benz.bonds).toHaveLength(6);
+    const naph = applyTemplateToMolecule(benz.atoms, benz.bonds, 'benzene', {
+      type: 'bond',
+      bondIndex: 0,
+    });
+    expect(naph.atoms).toHaveLength(10);
+    expect(naph.bonds).toHaveLength(11);
+  });
+
+  it('analyzes chiral SMILES offline with OpenChemLib (CIP R/S, cLogP, TPSA, Clean 2D)', async () => {
+    const ala = await parseSmilesOfflineWithOCL('C[C@H](N)C(=O)O', 'L-Alanina');
+    expect(ala.atoms.length).toBe(6);
+    const report = await analyzeMoleculeWithOCL(ala);
+    expect(report).not.toBeNull();
+    expect(report!.formula).toBe('C3H7NO2');
+    expect(report!.molecularWeight).toBeCloseTo(89.09, 1);
+    expect(report!.stereoCenters).toBe(1);
+    expect(Object.values(report!.stereoLabels.atomCIP)).toContain('S');
+    expect(report!.tpsa).toBeGreaterThan(60);
+
+    const cleaned = await cleanMolecule2DWithOCL(ala);
+    expect(cleaned.atoms.length).toBe(6);
+    const svg = renderMolecule2DToSvg(cleaned, {
+      colorMode: 'cpk',
+      monoColor: '#1e293b',
+      bondWidth: 2,
+      showAllCarbons: false,
+      showTitle: true,
+      showFormula: true,
+      transparentBg: true,
+      showStereoLabels: true,
+      stereoLabels: report!.stereoLabels,
+    });
+    expect(svg).toContain('molecule-stereo');
+    expect(svg).toContain('(S)');
   });
 });
 

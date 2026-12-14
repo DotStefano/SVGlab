@@ -1582,8 +1582,8 @@ export const PathwayEditor: React.FC = () => {
                 >
                   <FlaskConical size={14} />
                   <div>
-                    <strong>Molécula 2D (SMILES / PubChem)</strong>
-                    <span>Estructura química vectorial estilo ACS</span>
+                    <strong>Dibujador Químico 2D / SMILES</strong>
+                    <span>Editor estilo ChemDraw, valencias, R/S, cLogP y PubChem</span>
                   </div>
                 </button>
                 <button

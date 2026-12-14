@@ -10,6 +10,8 @@ export interface MoleculeBond {
   from: number;
   to: number;
   order: 1 | 2 | 3;
+  /** Stereochemistry wedge for single bonds: 'up' (solid wedge) or 'down' (hashed wedge) */
+  stereo?: 'none' | 'up' | 'down';
 }
 
 export interface ParsedMolecule2D {
@@ -18,7 +20,12 @@ export interface ParsedMolecule2D {
   cid?: number;
   atoms: MoleculeAtom[];
   bonds: MoleculeBond[];
-  source: 'pubchem' | 'demo';
+  source: 'pubchem' | 'demo' | 'sketch';
+}
+
+export interface MoleculeStereoLabels {
+  atomCIP: Record<number, 'R' | 'S'>;
+  bondCIP: Record<string, 'E' | 'Z'>;
 }
 
 export interface MoleculeRenderOptions {
@@ -29,6 +36,8 @@ export interface MoleculeRenderOptions {
   showTitle: boolean;
   showFormula: boolean;
   transparentBg: boolean;
+  showStereoLabels?: boolean;
+  stereoLabels?: MoleculeStereoLabels | null;
 }
 
 const ELEMENT_SYMBOL: Record<number, string> = {
@@ -477,9 +486,13 @@ export function renderMolecule2DToSvg(
     opts.colorMode === 'mono' ? opts.monoColor : CPK_COLORS[el] || '#1e293b';
 
   const shouldLabelAtom = (a: MoleculeAtom): boolean =>
-    a.element !== 'C' || opts.showAllCarbons;
+    a.element !== 'C' ||
+    opts.showAllCarbons ||
+    Boolean(a.charge && a.charge !== 0) ||
+    (bondOrderSum.get(a.id) || 0) === 0;
 
   const bondLines: string[] = [];
+  const stereoAnnotations: string[] = [];
   for (const b of mol.bonds) {
     const a1 = atomMap.get(b.from);
     const a2 = atomMap.get(b.to);
@@ -504,7 +517,30 @@ export function renderMolecule2DToSvg(
     const py2 = y2 - uy * trim2;
     const strokeC = opts.colorMode === 'mono' ? opts.monoColor : '#1e293b';
 
-    if (b.order === 1) {
+    if (b.order === 1 && b.stereo === 'up') {
+      // Solid ACS wedge widening from atom1 (chiral center) to atom2
+      const halfTip = Math.max(3.6, opts.bondWidth * 2.05);
+      const p2aX = px2 + nx * halfTip;
+      const p2aY = py2 + ny * halfTip;
+      const p2bX = px2 - nx * halfTip;
+      const p2bY = py2 - ny * halfTip;
+      bondLines.push(
+        `<polygon points="${px1.toFixed(1)},${py1.toFixed(1)} ${p2aX.toFixed(1)},${p2aY.toFixed(1)} ${p2bX.toFixed(1)},${p2bY.toFixed(1)}" fill="${strokeC}" stroke="${strokeC}" stroke-width="0.6" stroke-linejoin="round" />`
+      );
+    } else if (b.order === 1 && b.stereo === 'down') {
+      // Hashed ACS wedge: 6 crisp tapering dashes from atom1 to atom2
+      const steps = 6;
+      const maxHalf = Math.max(3.8, opts.bondWidth * 2.1);
+      for (let i = 1; i <= steps; i++) {
+        const t = i / (steps + 0.35);
+        const cx = px1 + (px2 - px1) * t;
+        const cy = py1 + (py2 - py1) * t;
+        const hw = Math.max(0.8, maxHalf * t);
+        bondLines.push(
+          `<line x1="${(cx + nx * hw).toFixed(1)}" y1="${(cy + ny * hw).toFixed(1)}" x2="${(cx - nx * hw).toFixed(1)}" y2="${(cy - ny * hw).toFixed(1)}" stroke="${strokeC}" stroke-width="${Math.max(1.2, opts.bondWidth * 0.72).toFixed(2)}" stroke-linecap="round" />`
+        );
+      }
+    } else if (b.order === 1) {
       bondLines.push(
         `<line x1="${px1.toFixed(1)}" y1="${py1.toFixed(1)}" x2="${px2.toFixed(1)}" y2="${py2.toFixed(1)}" stroke="${strokeC}" stroke-width="${opts.bondWidth}" stroke-linecap="round" />`
       );
@@ -514,6 +550,18 @@ export function renderMolecule2DToSvg(
         `<line x1="${(px1 + nx * off).toFixed(1)}" y1="${(py1 + ny * off).toFixed(1)}" x2="${(px2 + nx * off).toFixed(1)}" y2="${(py2 + ny * off).toFixed(1)}" stroke="${strokeC}" stroke-width="${opts.bondWidth}" stroke-linecap="round" />`,
         `<line x1="${(px1 - nx * off).toFixed(1)}" y1="${(py1 - ny * off).toFixed(1)}" x2="${(px2 - nx * off).toFixed(1)}" y2="${(py2 - ny * off).toFixed(1)}" stroke="${strokeC}" stroke-width="${opts.bondWidth}" stroke-linecap="round" />`
       );
+      if (opts.showStereoLabels && opts.stereoLabels) {
+        const ez =
+          opts.stereoLabels.bondCIP[`${b.from}-${b.to}`] ||
+          opts.stereoLabels.bondCIP[`${b.to}-${b.from}`];
+        if (ez) {
+          const mx = (px1 + px2) / 2 + nx * 11;
+          const my = (py1 + py2) / 2 + ny * 11;
+          stereoAnnotations.push(
+            `<text x="${mx.toFixed(1)}" y="${(my + 3).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" font-style="italic" font-family="Inter, Arial, sans-serif" fill="#7c3aed">(${ez})</text>`
+          );
+        }
+      }
     } else {
       const off = 3.6;
       bondLines.push(
@@ -526,15 +574,31 @@ export function renderMolecule2DToSvg(
 
   const atomLabels: string[] = [];
   for (const a of mol.atoms) {
-    if (!shouldLabelAtom(a)) continue;
     const x = sx(a.x);
     const y = sy(a.y);
+
+    if (opts.showStereoLabels && opts.stereoLabels?.atomCIP[a.id]) {
+      const cip = opts.stereoLabels.atomCIP[a.id];
+      stereoAnnotations.push(
+        `<text x="${(x + 11).toFixed(1)}" y="${(y - 7).toFixed(1)}" text-anchor="start" font-size="9.5" font-weight="700" font-style="italic" font-family="Inter, Arial, sans-serif" fill="#7c3aed">(${cip})</text>`
+      );
+    }
+
+    if (!shouldLabelAtom(a)) continue;
     const col = getAtomColor(a.element);
     const usedVal = bondOrderSum.get(a.id) || 0;
-    const stdVal = STANDARD_VALENCE[a.element];
+    const chg = a.charge || 0;
     let hCount = 0;
-    if (stdVal !== undefined && a.element !== 'C' && a.element !== 'P') {
-      hCount = Math.max(0, stdVal - usedVal + (a.charge || 0));
+    if (a.element === 'C') {
+      hCount = Math.max(0, 4 - usedVal - Math.abs(chg));
+    } else if (a.element === 'P') {
+      const targetVal = usedVal > 3 ? 5 : 3;
+      hCount = Math.max(0, targetVal - usedVal + chg);
+    } else if (a.element === 'S') {
+      const targetVal = usedVal > 4 ? 6 : usedVal > 2 ? 4 : 2;
+      hCount = Math.max(0, targetVal - usedVal + chg);
+    } else if (STANDARD_VALENCE[a.element] !== undefined) {
+      hCount = Math.max(0, STANDARD_VALENCE[a.element] - usedVal + chg);
     }
     const hSuffix =
       hCount === 1
@@ -543,9 +607,9 @@ export function renderMolecule2DToSvg(
         ? `H<tspan dy="3" font-size="75%">${hCount}</tspan>`
         : '';
     const chgSuffix =
-      a.charge && a.charge !== 0
+      chg !== 0
         ? `<tspan dy="-4" font-size="72%">${
-            a.charge > 0 ? (a.charge === 1 ? '+' : `${a.charge}+`) : a.charge === -1 ? '−' : `${Math.abs(a.charge)}−`
+            chg > 0 ? (chg === 1 ? '+' : `${chg}+`) : chg === -1 ? '−' : `${Math.abs(chg)}−`
           }</tspan>`
         : '';
 
@@ -568,6 +632,11 @@ export function renderMolecule2DToSvg(
       ? `<text x="${(W / 2).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="12" font-weight="600" font-family="Inter, Arial, sans-serif" fill="#334155">${captionParts.join(' · ')}</text>`
       : '';
 
+  const stereoGroup =
+    stereoAnnotations.length > 0
+      ? `\n  <g id="molecule-stereo">\n    ${stereoAnnotations.join('\n    ')}\n  </g>`
+      : '';
+
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
   ${bgRect}
   <g id="molecule-bonds">
@@ -575,7 +644,7 @@ export function renderMolecule2DToSvg(
   </g>
   <g id="molecule-atoms">
     ${atomLabels.join('\n    ')}
-  </g>
+  </g>${stereoGroup}
   ${captionEl}
 </svg>`;
 }
