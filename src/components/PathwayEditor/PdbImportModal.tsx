@@ -7,14 +7,16 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { PathwayNode } from '../../types/pathway';
+import { PathwayNode, PdbNodeState } from '../../types/pathway';
 import {
   buildDemoPdbStructure,
   ParsedPdbStructure,
+  packStructure,
   parseStructureText,
   PdbColorScheme,
   PdbRenderStyle,
   renderPdbToSvg,
+  unpackStructure,
 } from '../../utils/pdbParser';
 import { sanitizeSvgMarkup } from '../../utils/sanitizeSvg';
 
@@ -22,27 +24,36 @@ interface PdbImportModalProps {
   isOpen: boolean;
   onClose: () => void;
   onInsertPdbNode: (preset: Partial<PathwayNode>) => void;
+  /** When set, the modal edits an already inserted protein instead of adding a new one */
+  editNode?: PathwayNode | null;
 }
 
 export const PdbImportModal: React.FC<PdbImportModalProps> = ({
   isOpen,
   onClose,
   onInsertPdbNode,
+  editNode,
 }) => {
+  const initial = editNode?.pdb3d;
+  const isEditing = !!initial;
   const [structure, setStructure] = useState<ParsedPdbStructure>(() =>
-    buildDemoPdbStructure('kinase')
+    initial ? unpackStructure(initial) : buildDemoPdbStructure('kinase')
   );
-  const [pdbIdInput, setPdbIdInput] = useState('1UBQ');
+  const [pdbIdInput, setPdbIdInput] = useState(
+    initial?.pdbId && /^[A-Z0-9]{4}$/i.test(initial.pdbId) ? initial.pdbId.toUpperCase() : '1UBQ'
+  );
   const [isFetching, setIsFetching] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [rotX, setRotX] = useState(20);
-  const [rotY, setRotY] = useState(-32);
-  const [rotZ, setRotZ] = useState(0);
-  const [style, setStyle] = useState<PdbRenderStyle>('ribbon');
-  const [colorScheme, setColorScheme] = useState<PdbColorScheme>('rainbow');
-  const [monoColor, setMonoColor] = useState('#3b82f6');
-  const [label, setLabel] = useState('Dominio Quinasa');
+  const [rotX, setRotX] = useState(initial?.rotX ?? 20);
+  const [rotY, setRotY] = useState(initial?.rotY ?? -32);
+  const [rotZ, setRotZ] = useState(initial?.rotZ ?? 0);
+  const [style, setStyle] = useState<PdbRenderStyle>(initial?.style ?? 'ribbon');
+  const [colorScheme, setColorScheme] = useState<PdbColorScheme>(
+    initial?.colorScheme ?? 'rainbow'
+  );
+  const [monoColor, setMonoColor] = useState(initial?.monoColor ?? '#3b82f6');
+  const [label, setLabel] = useState(editNode?.label ?? 'Dominio Quinasa');
 
   const dragRef = useRef<{ x: number; y: number; rx: number; ry: number } | null>(
     null
@@ -172,6 +183,15 @@ export const PdbImportModal: React.FC<PdbImportModalProps> = ({
       color: '#ffffff',
       fillType: 'none',
       borderStyle: 'none',
+      pdb3d: {
+        ...packStructure(structure),
+        rotX,
+        rotY,
+        rotZ,
+        style,
+        colorScheme,
+        monoColor,
+      } as PdbNodeState,
     });
     onClose();
   };
@@ -186,7 +206,7 @@ export const PdbImportModal: React.FC<PdbImportModalProps> = ({
           <div className="modal-title-wrap">
             <Atom size={18} className="accent-icon" />
             <div>
-              <h3>Importar Estructura Proteica 3D (.pdb / .cif)</h3>
+              <h3>{isEditing ? 'Editar proteína en 3D' : 'Importar Estructura Proteica 3D (.pdb / .cif)'}</h3>
               <p className="modal-subtitle">
                 Sube un archivo <code>.pdb</code> o <code>.cif</code> (RCSB / AlphaFold) o busca por código PDB, rota en 3D e insértala como vector en el lienzo
               </p>
@@ -404,7 +424,7 @@ export const PdbImportModal: React.FC<PdbImportModalProps> = ({
             Cancelar
           </button>
           <button className="btn-primary" onClick={handleInsert}>
-            Insertar proteína en el lienzo
+            {isEditing ? 'Actualizar proteína en el lienzo' : 'Insertar proteína en el lienzo'}
           </button>
         </div>
       </div>

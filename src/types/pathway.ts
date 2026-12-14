@@ -228,6 +228,24 @@ export interface FillStyleProps {
   glowIntensity?: number;
 }
 
+/** Editable 3D state of a protein inserted from the PDB importer (lets it be re-rotated later). */
+export interface PdbNodeState {
+  title: string;
+  pdbId?: string;
+  chains: string[];
+  residueCount?: number;
+  totalAtomCount: number;
+  radius: number;
+  /** Packed atoms, 6 numbers each: x, y, z (Å ×10, rounded), chain index, ss (0 coil, 1 helix, 2 sheet), segment */
+  atoms: number[];
+  rotX: number;
+  rotY: number;
+  rotZ: number;
+  style: 'ribbon' | 'surface' | 'backbone';
+  colorScheme: 'chain' | 'rainbow' | 'secondary' | 'mono';
+  monoColor: string;
+}
+
 export interface PathwayNode extends FillStyleProps {
   id: string;
   kind: NodeKind;
@@ -235,6 +253,8 @@ export interface PathwayNode extends FillStyleProps {
   shape?: ShapeKind;
   /** Custom imported SVG markup or image data URL when shape is custom-svg / custom-image */
   customGraphic?: string;
+  /** Present on proteins inserted from the PDB importer: reopens them in the 3D viewer */
+  pdb3d?: PdbNodeState;
   label: string;
   subtitle?: string;
   x: number;

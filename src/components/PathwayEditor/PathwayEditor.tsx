@@ -272,6 +272,7 @@ export const PathwayEditor: React.FC = () => {
   const [isGalleryOpen, setIsGalleryOpen] = useState(false);
   const [isTemplatesOpen, setIsTemplatesOpen] = useState(false);
   const [isPdbOpen, setIsPdbOpen] = useState(false);
+  const [pdbEditNodeId, setPdbEditNodeId] = useState<string | null>(null);
   const [isSpectrumOpen, setIsSpectrumOpen] = useState(false);
   const [isMoleculeOpen, setIsMoleculeOpen] = useState(false);
   const [isPlasmidOpen, setIsPlasmidOpen] = useState(false);
@@ -1813,6 +1814,10 @@ export const PathwayEditor: React.FC = () => {
             onFocusSelection={handleFocusSelection}
             onClearFocus={handleClearFocus}
             onConvertSvgNodeToLayer={handleConvertSvgNodeToLayer}
+            onEditPdb3d={(node) => {
+              setPdbEditNodeId(node.id);
+              setIsPdbOpen(true);
+            }}
             hasCopiedStyle={Boolean(copiedStyle)}
             onCopyStyle={handleCopyStyle}
             onPasteStyle={handlePasteStyle}
@@ -1914,8 +1919,40 @@ export const PathwayEditor: React.FC = () => {
         {isPdbOpen && (
           <PdbImportModal
             isOpen={isPdbOpen}
-            onClose={() => setIsPdbOpen(false)}
-            onInsertPdbNode={handleInsertNodePreset}
+            onClose={() => {
+              setIsPdbOpen(false);
+              setPdbEditNodeId(null);
+            }}
+            editNode={
+              pdbEditNodeId ? project.nodes.find((n) => n.id === pdbEditNodeId) || null : null
+            }
+            onInsertPdbNode={(preset) => {
+              if (!pdbEditNodeId) {
+                handleInsertNodePreset(preset);
+                return;
+              }
+              // Replace the drawing in place: keep position, size, rotation and animation
+              const editId = pdbEditNodeId;
+              handleChangeProject(
+                (prev) => ({
+                  ...prev,
+                  nodes: prev.nodes.map((n) =>
+                    n.id === editId
+                      ? {
+                          ...n,
+                          customGraphic: preset.customGraphic,
+                          pdb3d: preset.pdb3d,
+                          label: preset.label ?? n.label,
+                          subtitle: preset.subtitle ?? n.subtitle,
+                        }
+                      : n
+                  ),
+                }),
+                true
+              );
+              setSelection({ type: 'node', id: editId });
+              setPdbEditNodeId(null);
+            }}
           />
         )}
 

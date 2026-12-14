@@ -78,3 +78,18 @@ ${atoms}
     expect(parseMmcifText(cif).atoms).toHaveLength(6);
   });
 });
+
+import { buildDemoPdbStructure, packStructure, unpackStructure } from '../pdbParser';
+
+describe('Editable 3D proteins on the canvas', () => {
+  it('packs and unpacks a structure without changing the drawing', () => {
+    for (const s of [buildDemoPdbStructure('dimer'), parsePdbText([...chain(5, 'A'), ...chain(5, 'A', 'ATOM', 20, 60)].join('\n'))]) {
+      const opts = { rotX: 10, rotY: 40, rotZ: 5, style: 'ribbon' as const, colorScheme: 'chain' as const };
+      const packed = { ...packStructure(s), ...opts, monoColor: '#3b82f6' };
+      const back = unpackStructure(JSON.parse(JSON.stringify(packed)));
+      expect(back.atoms).toHaveLength(s.atoms.length);
+      const count = (x: string) => (x.match(/<g>/g) || []).length;
+      expect(count(renderPdbToSvg(back, opts))).toBe(count(renderPdbToSvg(s, opts)));
+    }
+  });
+});

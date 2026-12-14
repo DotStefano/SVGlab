@@ -118,6 +118,8 @@ interface PathwayInspectorProps {
   onFocusSelection: () => void;
   onClearFocus: () => void;
   onConvertSvgNodeToLayer?: (node: PathwayNode) => void;
+  /** Reopens a protein inserted from the PDB importer in the 3D viewer */
+  onEditPdb3d?: (node: PathwayNode) => void;
   hasCopiedStyle?: boolean;
   onCopyStyle?: (node: PathwayNode) => void;
   onPasteStyle?: () => void;
@@ -226,6 +228,7 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
   onFocusSelection,
   onClearFocus,
   onConvertSvgNodeToLayer,
+  onEditPdb3d,
   hasCopiedStyle,
   onCopyStyle,
   onPasteStyle,
@@ -1568,6 +1571,19 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
         </div>
 
         <div className="inspector-body">
+          {selectedNode.pdb3d && onEditPdb3d && (
+            <div className="svg-convert-banner">
+              <span>Proteína 3D{selectedNode.pdb3d.pdbId ? ` (${selectedNode.pdb3d.pdbId})` : ''}: gírala o cambia su estilo.</span>
+              <button
+                type="button"
+                className="chip-btn primary-chip"
+                onClick={() => onEditPdb3d(selectedNode)}
+              >
+                <Atom size={12} />
+                <span>Editar en 3D</span>
+              </button>
+            </div>
+          )}
           {selectedNode.shape === 'custom-image' &&
             selectedNode.customGraphic?.startsWith('data:image/svg+xml') &&
             onConvertSvgNodeToLayer && (

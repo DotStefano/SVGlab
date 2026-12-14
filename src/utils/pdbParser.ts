@@ -1,3 +1,5 @@
+import type { PdbNodeState } from '../types/pathway';
+
 export type PdbRenderStyle = 'ribbon' | 'surface' | 'backbone';
 export type PdbColorScheme = 'chain' | 'rainbow' | 'secondary' | 'mono';
 
@@ -674,4 +676,66 @@ export function renderPdbToSvg(
   const body = elements.map((e) => e.svg).join('');
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}">${body}</svg>`;
+}
+
+const SS_CODE: Record<PdbAtom['ss'], number> = { coil: 0, helix: 1, sheet: 2 };
+const SS_NAME: PdbAtom['ss'][] = ['coil', 'helix', 'sheet'];
+
+/** Compact, JSON-friendly copy of a structure (stored on the canvas node for re-editing). */
+export function packStructure(s: ParsedPdbStructure): Pick<
+  PdbNodeState,
+  'title' | 'pdbId' | 'chains' | 'residueCount' | 'totalAtomCount' | 'radius' | 'atoms'
+> {
+  const chainIdx = new Map(s.chains.map((c, i) => [c, i]));
+  const atoms: number[] = [];
+  s.atoms.forEach((a) => {
+    atoms.push(
+      Math.round(a.x * 10),
+      Math.round(a.y * 10),
+      Math.round(a.z * 10),
+      chainIdx.get(a.chain) ?? 0,
+      SS_CODE[a.ss] ?? 0,
+      a.seg ?? chainIdx.get(a.chain) ?? 0
+    );
+  });
+  return {
+    title: s.title,
+    pdbId: s.pdbId,
+    chains: s.chains,
+    residueCount: s.residueCount,
+    totalAtomCount: s.totalAtomCount,
+    radius: Math.round(s.radius * 10) / 10,
+    atoms,
+  };
+}
+
+export function unpackStructure(p: PdbNodeState): ParsedPdbStructure {
+  const atoms: PdbAtom[] = [];
+  const hasSeg = p.atoms.length % 6 === 0;
+  for (let i = 0; hasSeg && i + 5 < p.atoms.length; i += 6) {
+    const chain = p.chains[p.atoms[i + 3]] ?? 'A';
+    const seg = p.atoms[i + 5];
+    atoms.push({
+      serial: i / 6 + 1,
+      name: 'CA',
+      resName: '',
+      chain,
+      resSeq: i / 6 + 1,
+      x: p.atoms[i] / 10,
+      y: p.atoms[i + 1] / 10,
+      z: p.atoms[i + 2] / 10,
+      element: 'C',
+      ss: SS_NAME[p.atoms[i + 4]] ?? 'coil',
+      seg,
+    });
+  }
+  return {
+    title: p.title,
+    pdbId: p.pdbId,
+    chains: p.chains,
+    atoms,
+    totalAtomCount: p.totalAtomCount,
+    residueCount: p.residueCount,
+    radius: p.radius,
+  };
 }
