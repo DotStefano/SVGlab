@@ -94,6 +94,9 @@ const PlasmidModal = lazy(() =>
 const PresentationOverlay = lazy(() =>
   import('./PresentationOverlay').then((m) => ({ default: m.PresentationOverlay }))
 );
+const TemplatesModal = lazy(() =>
+  import('./TemplatesModal').then((m) => ({ default: m.TemplatesModal }))
+);
 
 const BLANK_PROJECT: PathwayProject = {
   id: 'blank-pathway',
@@ -263,6 +266,7 @@ export const PathwayEditor: React.FC = () => {
   const [selection, setSelectionState] = useState<SelectionTarget>(null);
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [isGalleryOpen, setIsGalleryOpen] = useState(false);
+  const [isTemplatesOpen, setIsTemplatesOpen] = useState(false);
   const [isPdbOpen, setIsPdbOpen] = useState(false);
   const [isSpectrumOpen, setIsSpectrumOpen] = useState(false);
   const [isMoleculeOpen, setIsMoleculeOpen] = useState(false);
@@ -1679,6 +1683,7 @@ export const PathwayEditor: React.FC = () => {
           svgLayerCount={svgLayers.length}
           onToggleLayers={() => setIsLayersOpen((v) => !v)}
           onOpenShapeGallery={() => setIsGalleryOpen(true)}
+          onOpenTemplatesModal={() => setIsTemplatesOpen(true)}
           onOpenPdbModal={() => setIsPdbOpen(true)}
           hasFocusRegion={Boolean(project.focusRegion)}
           canFocusSelection={
@@ -1797,6 +1802,38 @@ export const PathwayEditor: React.FC = () => {
             onInsertNodePreset={handleInsertNodePreset}
             onInsertCompartmentStyle={handleInsertCompartmentStyle}
             onImportSvgCode={importRawSvgIntoCanvas}
+          />
+        )}
+
+        {isTemplatesOpen && (
+          <TemplatesModal
+            isOpen={isTemplatesOpen}
+            onClose={() => setIsTemplatesOpen(false)}
+            currentProject={project}
+            communityTemplates={communityTemplates}
+            onApplyTemplate={(tpl, mode) => {
+              if (mode === 'new-slide') {
+                setHistory((h) => [...h.slice(-29), cloneSlides(slides)]);
+                setFuture([]);
+                const cloned = cloneProject(tpl);
+                cloned.id = `slide-${Date.now()}`;
+                const nextIdx = slides.length;
+                setSlides((prev) => [...prev, cloned]);
+                setActiveSlideIndex(nextIdx);
+                setSelection(null);
+                setCurrentStep(1);
+                setActiveTool('select');
+              } else {
+                loadTemplate(tpl);
+              }
+            }}
+            onApplyBlank={(mode) => {
+              if (mode === 'new-slide') {
+                handleAddSlide();
+              } else {
+                loadTemplate(BLANK_PROJECT);
+              }
+            }}
           />
         )}
 

@@ -6,6 +6,7 @@ import {
   Focus,
   Hand,
   Layers,
+  LayoutTemplate,
   Microscope,
   MousePointer2,
   Redo2,
@@ -32,6 +33,7 @@ interface PathwayToolbarProps {
   svgLayerCount: number;
   onToggleLayers: () => void;
   onOpenShapeGallery: () => void;
+  onOpenTemplatesModal: () => void;
   onOpenPdbModal: () => void;
   hasFocusRegion: boolean;
   canFocusSelection: boolean;
@@ -51,6 +53,7 @@ export const PathwayToolbar: React.FC<PathwayToolbarProps> = ({
   svgLayerCount,
   onToggleLayers,
   onOpenShapeGallery,
+  onOpenTemplatesModal,
   onOpenPdbModal,
   hasFocusRegion,
   canFocusSelection,
@@ -168,9 +171,23 @@ export const PathwayToolbar: React.FC<PathwayToolbarProps> = ({
           }}
         >
           <Microscope size={17} />
-          <span>Bio/Cat</span>
+          <span>Icons</span>
           <span className="tool-tooltip">
-            Galería: Receptores, Células, Circuitos y Categorías (G)
+            Icons: Bioicons, SVGlab-icons, Repositorios, Receptores y Células (G)
+          </span>
+        </button>
+
+        <button
+          className="dock-tile-btn"
+          onClick={() => {
+            setOpenFlyout(null);
+            onOpenTemplatesModal();
+          }}
+        >
+          <LayoutTemplate size={17} />
+          <span>Templates</span>
+          <span className="tool-tooltip">
+            Templates preestablecidos, comunitarios y propios
           </span>
         </button>
 
