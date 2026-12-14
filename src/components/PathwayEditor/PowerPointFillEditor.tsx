@@ -4,6 +4,7 @@ import {
   Minus,
   Pipette,
   Plus,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ import {
   resolveGradientStops,
 } from '../../utils/geometry';
 import { importImageFileToCanvasAsset } from '../../utils/imageImporter';
+import { FLUOR_HEX_LIST, FLUOR_SWATCHES } from '../../utils/shapes';
 
 interface PowerPointFillEditorProps {
   value: FillStyleProps;
@@ -42,6 +44,11 @@ const BUILTIN_PALETTES: CustomPalette[] = [
       '#d98555', '#b84285', '#dfd5ef', '#6b6cc2',
       '#f5e1b8', '#f4f0cc', '#f2cfd3', '#88909c',
     ],
+  },
+  {
+    id: 'pal-fluor',
+    name: 'Flúor / Fluorescencia (GFP, DAPI, Cy5)',
+    colors: FLUOR_HEX_LIST,
   },
   {
     id: 'pal-circuits',
@@ -371,6 +378,26 @@ export const PowerPointFillEditor: React.FC<PowerPointFillEditorProps> = ({
                   </button>
                 )}
               </div>
+
+              {activePaletteId !== 'pal-fluor' && (
+                <div className="fluor-quick-strip">
+                  <span className="fluor-quick-label">Flúor</span>
+                  <div className="swatch-row">
+                    {FLUOR_SWATCHES.map((f) => (
+                      <button
+                        key={f.hex}
+                        type="button"
+                        className={`swatch fluor-swatch ${
+                          value.color.toLowerCase() === f.hex ? 'active' : ''
+                        }`}
+                        style={{ backgroundColor: f.hex }}
+                        title={f.label}
+                        onClick={() => onChange({ color: f.hex }, true)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="field-group">
@@ -937,6 +964,173 @@ export const PowerPointFillEditor: React.FC<PowerPointFillEditorProps> = ({
                   onChange={(e) =>
                     onChange(
                       { borderOpacity: Number((1 - Number(e.target.value) / 100).toFixed(2)) },
+                      false
+                    )
+                  }
+                />
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* ==================== GLOW / RESPLANDOR FLÚOR ==================== */}
+      <div className="format-section glow-control-section">
+        <div className="format-section-head">
+          <span className="format-section-title glow-title-inline">
+            <Sparkles size={12} />
+            <span>Glow / Resplandor</span>
+          </span>
+          <div className="segmented-control mini-toggle-seg">
+            <button
+              type="button"
+              className={!value.glowEnabled ? 'active' : ''}
+              onClick={() => onChange({ glowEnabled: false }, true)}
+            >
+              Off
+            </button>
+            <button
+              type="button"
+              className={value.glowEnabled ? 'active' : ''}
+              onClick={() =>
+                onChange(
+                  {
+                    glowEnabled: true,
+                    glowColor: value.glowColor || value.color || '#39ff14',
+                    glowRadius: value.glowRadius ?? 14,
+                    glowIntensity: value.glowIntensity ?? 0.85,
+                  },
+                  true
+                )
+              }
+            >
+              On
+            </button>
+          </div>
+        </div>
+
+        <div className="fluor-quick-strip">
+          <div className="stops-header-row">
+            <span className="fluor-quick-label">Color Flúor (1 clic)</span>
+            <button
+              type="button"
+              className="link-mini-btn"
+              onClick={() =>
+                onChange(
+                  {
+                    glowEnabled: true,
+                    glowColor: value.color || '#39ff14',
+                    glowRadius: value.glowRadius ?? 14,
+                    glowIntensity: value.glowIntensity ?? 0.85,
+                  },
+                  true
+                )
+              }
+            >
+              Igual al relleno
+            </button>
+          </div>
+          <div className="swatch-row">
+            {FLUOR_SWATCHES.map((f) => (
+              <button
+                key={f.hex}
+                type="button"
+                className={`swatch fluor-swatch ${
+                  value.glowEnabled &&
+                  (value.glowColor || '').toLowerCase() === f.hex
+                    ? 'active'
+                    : ''
+                }`}
+                style={{ backgroundColor: f.hex }}
+                title={`Glow ${f.label}`}
+                onClick={() =>
+                  onChange(
+                    {
+                      glowEnabled: true,
+                      glowColor: f.hex,
+                      glowRadius: value.glowRadius ?? 14,
+                      glowIntensity: value.glowIntensity ?? 0.85,
+                    },
+                    true
+                  )
+                }
+              />
+            ))}
+            <input
+              type="color"
+              className="color-input-mini"
+              value={value.glowColor || value.color || '#39ff14'}
+              title="Color personalizado de Glow"
+              onChange={(e) =>
+                onChange(
+                  {
+                    glowEnabled: true,
+                    glowColor: e.target.value,
+                    glowRadius: value.glowRadius ?? 14,
+                    glowIntensity: value.glowIntensity ?? 0.85,
+                  },
+                  false
+                )
+              }
+            />
+          </div>
+        </div>
+
+        {value.glowEnabled && (
+          <>
+            <div className="glow-preset-row">
+              {[
+                { label: 'Suave', radius: 9, intensity: 0.55 },
+                { label: 'Flúor', radius: 15, intensity: 0.85 },
+                { label: 'Neón intenso', radius: 24, intensity: 1.0 },
+              ].map((pr) => (
+                <button
+                  key={pr.label}
+                  type="button"
+                  className="mini-action-btn"
+                  onClick={() =>
+                    onChange(
+                      {
+                        glowEnabled: true,
+                        glowRadius: pr.radius,
+                        glowIntensity: pr.intensity,
+                      },
+                      true
+                    )
+                  }
+                >
+                  {pr.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="field-row-2">
+              <div className="field-group">
+                <label>Radio ({value.glowRadius ?? 14}px)</label>
+                <input
+                  type="range"
+                  min={4}
+                  max={40}
+                  step={1}
+                  value={value.glowRadius ?? 14}
+                  onChange={(e) =>
+                    onChange({ glowRadius: Number(e.target.value) }, false)
+                  }
+                />
+              </div>
+              <div className="field-group">
+                <label>
+                  Intensidad ({Math.round((value.glowIntensity ?? 0.85) * 100)}%)
+                </label>
+                <input
+                  type="range"
+                  min={20}
+                  max={100}
+                  step={5}
+                  value={Math.round((value.glowIntensity ?? 0.85) * 100)}
+                  onChange={(e) =>
+                    onChange(
+                      { glowIntensity: Number(e.target.value) / 100 },
                       false
                     )
                   }

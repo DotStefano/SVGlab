@@ -837,27 +837,91 @@ export function buildComplexShapeStandaloneSvg(
 /**
  * Resolves CSS filter drop-shadow string for a ShadowKind (works cleanly in SVG & modern browsers!).
  */
+export interface FluorSwatch {
+  hex: string;
+  label: string;
+}
+
+export const FLUOR_SWATCHES: FluorSwatch[] = [
+  { hex: '#39ff14', label: 'Verde GFP / Flúor' },
+  { hex: '#00ffaa', label: 'Turquesa Neón' },
+  { hex: '#00f5ff', label: 'Cian CFP / Flúor' },
+  { hex: '#00bfff', label: 'Azul DAPI / Alexa 405' },
+  { hex: '#a855f7', label: 'Violeta Flúor / BFP' },
+  { hex: '#ff00ff', label: 'Magenta Cy5 / Alexa 647' },
+  { hex: '#ff2a85', label: 'Rosa Rodamina / TRITC' },
+  { hex: '#ff3131', label: 'Rojo RFP / mCherry' },
+  { hex: '#ff6b00', label: 'Naranja Flúor / Alexa 555' },
+  { hex: '#ffea00', label: 'Ámbar Neón' },
+  { hex: '#ffff00', label: 'Amarillo YFP / FITC' },
+  { hex: '#ccff00', label: 'Lima Flúor' },
+];
+
+export const FLUOR_HEX_LIST: string[] = FLUOR_SWATCHES.map((s) => s.hex);
+
+export function getGlowCssFilter(
+  enabled?: boolean,
+  color = '#39ff14',
+  radius = 14,
+  intensity = 0.85
+): string | undefined {
+  if (!enabled) return undefined;
+  const r = Math.max(4, Math.min(44, radius));
+  const inten = Math.max(0.15, Math.min(1, intensity));
+  const inner = Math.max(2, Math.round(r * 0.38));
+  const mid = Math.round(r);
+  const outer = Math.round(r * 1.85);
+  const layers = [
+    `drop-shadow(0px 0px ${inner}px ${hexToRgba(color, Math.min(1, inten * 0.95))})`,
+    `drop-shadow(0px 0px ${mid}px ${hexToRgba(color, Math.min(0.95, inten * 0.72))})`,
+  ];
+  if (inten >= 0.65) {
+    layers.push(
+      `drop-shadow(0px 0px ${outer}px ${hexToRgba(color, Math.min(0.7, inten * 0.45))})`
+    );
+  }
+  return layers.join(' ');
+}
+
 export function getShadowCssFilter(
   kind?: ShadowKind,
   color = '#0f172a',
   blur = 8,
-  opacity = 0.28
+  opacity = 0.28,
+  glow?: {
+    enabled?: boolean;
+    color?: string;
+    radius?: number;
+    intensity?: number;
+  }
 ): string | undefined {
-  if (!kind || kind === 'none') return undefined;
-  const rgba = hexToRgba(color, opacity);
-  if (kind === 'soft') {
-    return `drop-shadow(0px 3px ${blur}px ${rgba})`;
+  const filters: string[] = [];
+
+  if (kind && kind !== 'none') {
+    const rgba = hexToRgba(color, opacity);
+    if (kind === 'soft') {
+      filters.push(`drop-shadow(0px 3px ${blur}px ${rgba})`);
+    } else if (kind === 'drop') {
+      filters.push(`drop-shadow(0px 6px ${Math.round(blur * 1.3)}px ${rgba})`);
+    } else if (kind === 'offset') {
+      filters.push(`drop-shadow(5px 5px ${Math.max(2, Math.round(blur * 0.45))}px ${rgba})`);
+    } else if (kind === 'glow') {
+      const legacyGlow = getGlowCssFilter(true, color, Math.max(8, blur), Math.min(1, opacity + 0.45));
+      if (legacyGlow) filters.push(legacyGlow);
+    }
   }
-  if (kind === 'drop') {
-    return `drop-shadow(0px 6px ${Math.round(blur * 1.3)}px ${rgba})`;
+
+  if (glow?.enabled) {
+    const gf = getGlowCssFilter(
+      true,
+      glow.color || color || '#39ff14',
+      glow.radius ?? 14,
+      glow.intensity ?? 0.85
+    );
+    if (gf) filters.push(gf);
   }
-  if (kind === 'offset') {
-    return `drop-shadow(5px 5px ${Math.max(2, Math.round(blur * 0.45))}px ${rgba})`;
-  }
-  if (kind === 'glow') {
-    return `drop-shadow(0px 0px ${Math.max(6, blur)}px ${hexToRgba(color, Math.min(0.85, opacity + 0.3))})`;
-  }
-  return undefined;
+
+  return filters.length > 0 ? filters.join(' ') : undefined;
 }
 
 export function hexToRgba(hex: string, alpha: number): string {

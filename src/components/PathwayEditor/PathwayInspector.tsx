@@ -88,7 +88,7 @@ import {
   SvgElementEditableStyle,
   updateSvgElementStyle,
 } from '../../utils/exportImportedSvg';
-import { isMembraneShape } from '../../utils/shapes';
+import { FLUOR_SWATCHES, isMembraneShape } from '../../utils/shapes';
 import { SelectionTarget } from './PathwayCanvas';
 import { PowerPointFillEditor } from './PowerPointFillEditor';
 
@@ -588,6 +588,7 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
                 </div>
 
                 {elStyle.fill !== 'none' && (
+                  <>
                   <div className="swatch-row">
                     {ACADEMIC_NODE_SWATCHES.map((c) => (
                       <button
@@ -617,6 +618,30 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
                       }
                     />
                   </div>
+                  <div className="fluor-quick-strip">
+                    <span className="fluor-quick-label">Flúor</span>
+                    <div className="swatch-row">
+                      {FLUOR_SWATCHES.map((f) => (
+                        <button
+                          key={f.hex}
+                          type="button"
+                          className={`swatch fluor-swatch ${
+                            elStyle.fill.toLowerCase() === f.hex ? 'active' : ''
+                          }`}
+                          style={{ backgroundColor: f.hex }}
+                          title={f.label}
+                          onClick={() =>
+                            applySvgElementStylePatch(
+                              selectedSvgLayer,
+                              selectedSvgElement.uid,
+                              { fill: f.hex }
+                            )
+                          }
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </>
                 )}
               </div>
 
@@ -1114,6 +1139,154 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
                 <span>Esp. V</span>
               </button>
             </div>
+          </div>
+
+          {/* Glow / Resplandor Flúor for SVG Layer */}
+          <div className="format-section glow-control-section">
+            <div className="format-section-head">
+              <span className="format-section-title glow-title-inline">
+                <Sparkles size={12} />
+                <span>Glow / Resplandor</span>
+              </span>
+              <div className="segmented-control mini-toggle-seg">
+                <button
+                  type="button"
+                  className={!selectedSvgLayer.glowEnabled ? 'active' : ''}
+                  onClick={() =>
+                    updateSvgLayer(selectedSvgLayer.id, { glowEnabled: false })
+                  }
+                >
+                  Off
+                </button>
+                <button
+                  type="button"
+                  className={selectedSvgLayer.glowEnabled ? 'active' : ''}
+                  onClick={() =>
+                    updateSvgLayer(selectedSvgLayer.id, {
+                      glowEnabled: true,
+                      glowColor: selectedSvgLayer.glowColor || '#39ff14',
+                      glowRadius: selectedSvgLayer.glowRadius ?? 14,
+                      glowIntensity: selectedSvgLayer.glowIntensity ?? 0.85,
+                    })
+                  }
+                >
+                  On
+                </button>
+              </div>
+            </div>
+
+            <div className="fluor-quick-strip">
+              <span className="fluor-quick-label">Color Flúor (1 clic)</span>
+              <div className="swatch-row">
+                {FLUOR_SWATCHES.map((f) => (
+                  <button
+                    key={f.hex}
+                    type="button"
+                    className={`swatch fluor-swatch ${
+                      selectedSvgLayer.glowEnabled &&
+                      (selectedSvgLayer.glowColor || '').toLowerCase() === f.hex
+                        ? 'active'
+                        : ''
+                    }`}
+                    style={{ backgroundColor: f.hex }}
+                    title={`Glow ${f.label}`}
+                    onClick={() =>
+                      updateSvgLayer(selectedSvgLayer.id, {
+                        glowEnabled: true,
+                        glowColor: f.hex,
+                        glowRadius: selectedSvgLayer.glowRadius ?? 14,
+                        glowIntensity: selectedSvgLayer.glowIntensity ?? 0.85,
+                      })
+                    }
+                  />
+                ))}
+                <input
+                  type="color"
+                  className="color-input-mini"
+                  value={selectedSvgLayer.glowColor || '#39ff14'}
+                  onChange={(e) =>
+                    updateSvgLayer(
+                      selectedSvgLayer.id,
+                      {
+                        glowEnabled: true,
+                        glowColor: e.target.value,
+                        glowRadius: selectedSvgLayer.glowRadius ?? 14,
+                        glowIntensity: selectedSvgLayer.glowIntensity ?? 0.85,
+                      },
+                      false
+                    )
+                  }
+                />
+              </div>
+            </div>
+
+            {selectedSvgLayer.glowEnabled && (
+              <>
+                <div className="glow-preset-row">
+                  {[
+                    { label: 'Suave', radius: 9, intensity: 0.55 },
+                    { label: 'Flúor', radius: 15, intensity: 0.85 },
+                    { label: 'Neón intenso', radius: 24, intensity: 1.0 },
+                  ].map((pr) => (
+                    <button
+                      key={pr.label}
+                      type="button"
+                      className="mini-action-btn"
+                      onClick={() =>
+                        updateSvgLayer(selectedSvgLayer.id, {
+                          glowEnabled: true,
+                          glowRadius: pr.radius,
+                          glowIntensity: pr.intensity,
+                        })
+                      }
+                    >
+                      {pr.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="field-row-2">
+                  <div className="field-group">
+                    <label>Radio ({selectedSvgLayer.glowRadius ?? 14}px)</label>
+                    <input
+                      type="range"
+                      min={4}
+                      max={40}
+                      step={1}
+                      value={selectedSvgLayer.glowRadius ?? 14}
+                      onChange={(e) =>
+                        updateSvgLayer(
+                          selectedSvgLayer.id,
+                          { glowRadius: Number(e.target.value) },
+                          false
+                        )
+                      }
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label>
+                      Intensidad (
+                      {Math.round((selectedSvgLayer.glowIntensity ?? 0.85) * 100)}%)
+                    </label>
+                    <input
+                      type="range"
+                      min={20}
+                      max={100}
+                      step={5}
+                      value={Math.round(
+                        (selectedSvgLayer.glowIntensity ?? 0.85) * 100
+                      )}
+                      onChange={(e) =>
+                        updateSvgLayer(
+                          selectedSvgLayer.id,
+                          { glowIntensity: Number(e.target.value) / 100 },
+                          false
+                        )
+                      }
+                    />
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="field-group">
@@ -2828,6 +3001,29 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
                   updateEdge(selectedEdge.id, { particleColor: e.target.value })
                 }
               />
+            </div>
+          </div>
+
+          <div className="fluor-quick-strip">
+            <span className="fluor-quick-label">Colores Flúor</span>
+            <div className="swatch-row">
+              {FLUOR_SWATCHES.map((f) => (
+                <button
+                  key={f.hex}
+                  type="button"
+                  className={`swatch fluor-swatch ${
+                    selectedEdge.color.toLowerCase() === f.hex ? 'active' : ''
+                  }`}
+                  style={{ backgroundColor: f.hex }}
+                  title={f.label}
+                  onClick={() =>
+                    updateEdge(selectedEdge.id, {
+                      color: f.hex,
+                      particleColor: f.hex,
+                    })
+                  }
+                />
+              ))}
             </div>
           </div>
 

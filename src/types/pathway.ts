@@ -204,6 +204,14 @@ export interface FillStyleProps {
   shadowBlur?: number;
   /** Shadow opacity (0 to 1) */
   shadowOpacity?: number;
+  /** Dedicated luminous Glow / Fluor halo effect */
+  glowEnabled?: boolean;
+  /** Glow tint hex color */
+  glowColor?: string;
+  /** Glow spread / blur radius in px (4 to 40) */
+  glowRadius?: number;
+  /** Glow intensity (0.2 to 1.0) */
+  glowIntensity?: number;
 }
 
 export interface PathwayNode extends FillStyleProps {
@@ -370,6 +378,10 @@ export interface ImportedSvgLayer {
   rotation?: number;
   flipX?: boolean;
   flipY?: boolean;
+  glowEnabled?: boolean;
+  glowColor?: string;
+  glowRadius?: number;
+  glowIntensity?: number;
   locked?: boolean;
   sanitizedSvg: string;
   elements: ParsedSvgElement[];

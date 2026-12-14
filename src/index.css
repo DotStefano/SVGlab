@@ -4651,3 +4651,56 @@ button {
   background: #f8fafc;
   border: 1px solid var(--border);
 }
+
+/* ==================== FLUOR COLORS & GLOW CONTROLS ==================== */
+.fluor-quick-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 6px 7px;
+  border-radius: 7px;
+  background: #0f172a;
+  border: 1px solid #1e293b;
+}
+
+.fluor-quick-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #cbd5e1;
+}
+
+.fluor-quick-strip .link-mini-btn {
+  color: #7dd3fc;
+}
+
+.fluor-swatch {
+  border-color: rgba(255, 255, 255, 0.35) !important;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.16);
+}
+
+.fluor-swatch:hover {
+  transform: scale(1.14);
+}
+
+.fluor-swatch.active {
+  box-shadow: 0 0 0 2px #ffffff, 0 0 8px rgba(255, 255, 255, 0.7) !important;
+}
+
+.glow-control-section {
+  border-color: #cbd5e1;
+}
+
+.glow-title-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.glow-preset-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}

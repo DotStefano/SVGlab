@@ -1660,8 +1660,24 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
               };
             };
 
+            const compFilter = getShadowCssFilter(
+              comp.shadowKind,
+              comp.shadowColor,
+              comp.shadowBlur,
+              comp.shadowOpacity,
+              {
+                enabled: comp.glowEnabled,
+                color: comp.glowColor || comp.color,
+                radius: comp.glowRadius,
+                intensity: comp.glowIntensity,
+              }
+            );
+
             return (
-              <g key={comp.id}>
+              <g
+                key={comp.id}
+                style={compFilter ? { filter: compFilter } : undefined}
+              >
                 {style === 'membrane' ? (
                   <rect
                     x={comp.x}
@@ -2128,7 +2144,13 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
               node.shadowKind,
               node.shadowColor,
               node.shadowBlur,
-              node.shadowOpacity
+              node.shadowOpacity,
+              {
+                enabled: node.glowEnabled,
+                color: node.glowColor || node.color,
+                radius: node.glowRadius,
+                intensity: node.glowIntensity,
+              }
             );
             const rot = node.rotation || 0;
             const sx = node.flipX ? -1 : 1;
@@ -2253,7 +2275,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
 
                   {/* RECEPTOR (supports monomer/dimer assembly!) */}
                   {node.kind === 'receptor' ? (
-                    <g>
+                    <g style={shadowFilter ? { filter: shadowFilter } : undefined}>
                       <rect
                         x={-hw}
                         y={-hh}

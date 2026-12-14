@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { ImportedSvgLayer } from '../../types/pathway';
 import { buildSvgAnimatorStyles } from '../../utils/exportImportedSvg';
+import { getGlowCssFilter } from '../../utils/shapes';
 
 interface ImportedSvgLayerNodeProps {
   layer: ImportedSvgLayer;
@@ -205,6 +206,17 @@ export const ImportedSvgLayerNode: React.FC<ImportedSvgLayerNodeProps> = ({
     }
   };
 
+  const glowFilter = useMemo(
+    () =>
+      getGlowCssFilter(
+        layer.glowEnabled,
+        layer.glowColor || '#39ff14',
+        layer.glowRadius ?? 14,
+        layer.glowIntensity ?? 0.85
+      ),
+    [layer.glowEnabled, layer.glowColor, layer.glowRadius, layer.glowIntensity]
+  );
+
   return (
     <g
       transform={`translate(${layer.x}, ${layer.y})`}
@@ -213,8 +225,11 @@ export const ImportedSvgLayerNode: React.FC<ImportedSvgLayerNodeProps> = ({
     >
       <style>{scopedCss}</style>
 
-      {/* Embedded imported SVG content (with optional rotation & mirror transforms) */}
-      <g transform={innerTransform}>
+      {/* Embedded imported SVG content (with optional rotation, mirror & fluor glow) */}
+      <g
+        transform={innerTransform}
+        style={glowFilter ? { filter: glowFilter } : undefined}
+      >
         <g
           ref={hostRef}
           style={{

@@ -27,6 +27,7 @@ import {
 import {
   getCircuitShapeSvgMarkup,
   getComplexShapeSvgMarkup,
+  getGlowCssFilter,
   getShadowCssFilter,
   getShapePolygonPoints,
   isBioVectorShape,
@@ -175,9 +176,23 @@ function renderCompartmentSvg(comp: Compartment, isDark: boolean): string {
       ? '#334155'
       : '#cbd5e1');
 
+  const compFilter = getShadowCssFilter(
+    comp.shadowKind,
+    comp.shadowColor,
+    comp.shadowBlur,
+    comp.shadowOpacity,
+    {
+      enabled: comp.glowEnabled,
+      color: comp.glowColor || comp.color,
+      radius: comp.glowRadius,
+      intensity: comp.glowIntensity,
+    }
+  );
+  const compStyleAttr = compFilter ? ` style="filter: ${compFilter};"` : '';
+
   if (style === 'membrane') {
     return `
-  <g class="mf-compartment">
+  <g class="mf-compartment"${compStyleAttr}>
     <rect x="${comp.x}" y="${comp.y}" width="${comp.width}" height="${comp.height}" rx="4"
       fill="url(#mfLipid-${ck})" stroke="${stroke}" stroke-width="1" />
   </g>`;
@@ -185,7 +200,7 @@ function renderCompartmentSvg(comp: Compartment, isDark: boolean): string {
 
   if (style === 'cytoplasm') {
     return `
-  <g class="mf-compartment">
+  <g class="mf-compartment"${compStyleAttr}>
     <rect x="${comp.x}" y="${comp.y}" width="${comp.width}" height="${comp.height}" rx="12"
       fill="url(#mfCyto-${ck})" stroke="${stroke}" stroke-width="1.3" />
     <text x="${comp.x + 16}" y="${comp.y + comp.height - 14}" fill="${isDark ? '#94a3b8' : '#64748b'}" class="mf-label" font-size="11" font-weight="700" letter-spacing="0.06em">${escapeXml(comp.label)}</text>
@@ -194,7 +209,7 @@ function renderCompartmentSvg(comp: Compartment, isDark: boolean): string {
 
   if (style === 'mitochondria') {
     return `
-  <g class="mf-compartment">
+  <g class="mf-compartment"${compStyleAttr}>
     <rect x="${comp.x}" y="${comp.y}" width="${comp.width}" height="${comp.height}" rx="28"
       fill="url(#mfMito-${ck})" stroke="${stroke}" stroke-width="2.2" />
     <rect x="${comp.x + 7}" y="${comp.y + 7}" width="${comp.width - 14}" height="${comp.height - 14}" rx="22"
@@ -204,7 +219,7 @@ function renderCompartmentSvg(comp: Compartment, isDark: boolean): string {
   }
 
   return `
-  <g class="mf-compartment">
+  <g class="mf-compartment"${compStyleAttr}>
     <rect x="${comp.x}" y="${comp.y}" width="${comp.width}" height="${comp.height}" rx="16"
       fill="${comp.color}55" stroke="${stroke}" stroke-width="1.4"
       ${comp.dashed ? 'stroke-dasharray="7 5"' : ''} />
@@ -298,7 +313,17 @@ function renderImportedSvgLayer(
     );
   }
   const opAttr = layer.opacity < 1 ? ` opacity="${layer.opacity}"` : '';
-  const innerWrap = xforms.length > 0 ? `<g transform="${xforms.join(' ')}">${innerSvg}</g>` : innerSvg;
+  const glowCss = getGlowCssFilter(
+    layer.glowEnabled,
+    layer.glowColor || '#39ff14',
+    layer.glowRadius ?? 14,
+    layer.glowIntensity ?? 0.85
+  );
+  const glowStyleAttr = glowCss ? ` style="filter: ${glowCss};"` : '';
+  const innerWrap =
+    xforms.length > 0 || glowStyleAttr
+      ? `<g${xforms.length > 0 ? ` transform="${xforms.join(' ')}"` : ''}${glowStyleAttr}>${innerSvg}</g>`
+      : innerSvg;
   return {
     css,
     markup: `<g transform="translate(${layer.x}, ${layer.y})"${opAttr}>${innerWrap}</g>`,
@@ -669,7 +694,13 @@ export function buildStandalonePathwaySvg(
         node.shadowKind,
         node.shadowColor,
         node.shadowBlur,
-        node.shadowOpacity
+        node.shadowOpacity,
+        {
+          enabled: node.glowEnabled,
+          color: node.glowColor || node.color,
+          radius: node.glowRadius,
+          intensity: node.glowIntensity,
+        }
       );
       const filterAttr = shadowFilter ? ` style="filter: ${shadowFilter};"` : '';
 

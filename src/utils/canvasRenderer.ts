@@ -822,7 +822,7 @@ export function renderPathwayFrame(
     drawCompartmentCanvas(ctx, comp, isDark, canvasBg, timeSec, globalSpeed)
   );
 
-  // 2. Imported SVG Layers (rasterized cleanly with rotation & flip support)
+  // 2. Imported SVG Layers (rasterized cleanly with rotation, flip & glow support)
   (project.svgLayers || []).forEach((layer) => {
     const img = svgLayerImages[layer.id];
     if (!img) return;
@@ -834,6 +834,16 @@ export function renderPathwayFrame(
     if (layer.rotation) ctx.rotate((layer.rotation * Math.PI) / 180);
     if (layer.flipX || layer.flipY) {
       ctx.scale(layer.flipX ? -1 : 1, layer.flipY ? -1 : 1);
+    }
+    if (layer.glowEnabled) {
+      const gColor = layer.glowColor || '#39ff14';
+      const gRad = layer.glowRadius ?? 14;
+      const gInt = layer.glowIntensity ?? 0.85;
+      ctx.shadowColor = hexToRgba(gColor, Math.min(1, gInt));
+      ctx.shadowBlur = Math.max(6, gRad * 1.35);
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.drawImage(img, -layer.width / 2, -layer.height / 2, layer.width, layer.height);
     }
     ctx.drawImage(img, -layer.width / 2, -layer.height / 2, layer.width, layer.height);
     ctx.restore();
@@ -1149,8 +1159,16 @@ export function renderPathwayFrame(
         ctx.scale(node.flipX ? -1 : 1, node.flipY ? -1 : 1);
       }
 
-      // Apply Node Shadow (if configured)
-      if (!isHighlighted && node.shadowKind && node.shadowKind !== 'none') {
+      // Apply Dedicated Glow or Node Shadow (if configured)
+      if (!isHighlighted && node.glowEnabled) {
+        const gColor = node.glowColor || node.color || '#39ff14';
+        const gRad = node.glowRadius ?? 14;
+        const gInt = node.glowIntensity ?? 0.85;
+        ctx.shadowColor = hexToRgba(gColor, Math.min(1, gInt));
+        ctx.shadowBlur = Math.max(8, Math.round(gRad * 1.45));
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 0;
+      } else if (!isHighlighted && node.shadowKind && node.shadowKind !== 'none') {
         const sColor = node.shadowColor || '#0f172a';
         const sBlur = node.shadowBlur ?? 8;
         const sOp = node.shadowOpacity ?? 0.28;
