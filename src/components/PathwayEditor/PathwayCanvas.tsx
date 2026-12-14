@@ -349,13 +349,16 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
     if (!el) return;
     const rect = el.getBoundingClientRect();
     if (rect.width < 100 || rect.height < 100) return;
-    const pad = presentationMode ? 18 : 28;
+    const padX = presentationMode ? 28 : 28;
+    const padTop = presentationMode ? 22 : 28;
+    const padBot = presentationMode ? 68 : 28;
     const maxScale = presentationMode ? 3.2 : 1.12;
-    const scaleX = (rect.width - pad * 2) / project.canvasWidth;
-    const scaleY = (rect.height - pad * 2) / project.canvasHeight;
+    const scaleX = (rect.width - padX * 2) / project.canvasWidth;
+    const scaleY = (rect.height - padTop - padBot) / project.canvasHeight;
     const nextZoom = Math.max(MIN_ZOOM, Math.min(maxScale, Math.min(scaleX, scaleY)));
     const offsetX = (rect.width - project.canvasWidth * nextZoom) / 2;
-    const offsetY = (rect.height - project.canvasHeight * nextZoom) / 2;
+    const offsetY =
+      padTop + (rect.height - padTop - padBot - project.canvasHeight * nextZoom) / 2;
     viewRef.current.zoom = nextZoom;
     viewRef.current.pan = { x: offsetX, y: offsetY };
     setZoom(nextZoom);
