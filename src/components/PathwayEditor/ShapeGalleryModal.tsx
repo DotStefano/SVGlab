@@ -27,17 +27,16 @@ import {
 } from '../../types/pathway';
 import {
   BIOICONS_REPO,
-  fetchBioiconsCatalog,
-  fetchGithubIconsCatalog,
   fetchIconAsDataUrl,
   fetchIconAsSvgText,
-  getCachedBioiconsCatalog,
-  getCachedGithubCatalog,
-  getSavedIconsRepo,
+  fetchRepoCatalog,
+  getCachedRepoCatalog,
+  getSavedGithubRepos,
   GithubIconItem,
   GithubIconsCatalog,
-  parseGithubRepoInput,
-  saveIconsRepo,
+  parseGithubRepoUrl,
+  SavedGithubRepo,
+  saveGithubRepos,
 } from '../../utils/githubIcons';
 import {
   getComplexShapeSvgMarkup,
@@ -312,68 +311,139 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
   const [pasteName, setPasteName] = useState('');
   const [pasteSvgCode, setPasteSvgCode] = useState('');
 
-  // Linked GitHub Icons Repository (default: DotStefano/SVGlab-icons)
-  const [ghRepo, setGhRepo] = useState<string>(() => getSavedIconsRepo());
-  const [ghRepoDraft, setGhRepoDraft] = useState<string>(() => getSavedIconsRepo());
-  const [isEditingGhRepo, setIsEditingGhRepo] = useState(false);
-  const [ghCatalog, setGhCatalog] = useState<GithubIconsCatalog | null>(() =>
-    getCachedGithubCatalog(getSavedIconsRepo())
+  // Multi-Repository GitHub Icons (SVGlab-icons, Bioicons, + any custom GitHub repo added by user)
+  const [savedRepos, setSavedRepos] = useState<SavedGithubRepo[]>(() =>
+    getSavedGithubRepos()
   );
-  const [ghSubCat, setGhSubCat] = useState<string>('ALL');
-  const [ghSearch, setGhSearch] = useState('');
-  const [ghLoading, setGhLoading] = useState(false);
+  const [repoCatalogs, setRepoCatalogs] = useState<Record<string, GithubIconsCatalog>>(() => {
+    const initial: Record<string, GithubIconsCatalog> = {};
+    for (const r of getSavedGithubRepos()) {
+      const cached = getCachedRepoCatalog(r);
+      if (cached) initial[r.id] = cached;
+    }
+    return initial;
+  });
+  const [repoLoadingId, setRepoLoadingId] = useState<string | null>(null);
+  const [repoError, setRepoError] = useState<string | null>(null);
+  const [repoSubCat, setRepoSubCat] = useState<string>('ALL');
+  const [repoLicenseFilter, setRepoLicenseFilter] = useState<string>('ALL');
+  const [repoSearch, setRepoSearch] = useState('');
+  const [repoVisibleCount, setRepoVisibleCount] = useState(60);
   const [ghInsertingId, setGhInsertingId] = useState<string | null>(null);
   const [ghInsertMode, setGhInsertMode] = useState<'editable-svg' | 'node'>('editable-svg');
-  const [ghError, setGhError] = useState<string | null>(null);
 
-  // Open-Source Bioicons Library (duerrsimon/bioicons)
-  const [bioCatalog, setBioCatalog] = useState<GithubIconsCatalog | null>(() =>
-    getCachedBioiconsCatalog()
+  // "+ Añadir repositorio" inline form state
+  const [isAddingRepo, setIsAddingRepo] = useState(false);
+  const [newRepoInput, setNewRepoInput] = useState('');
+  const [newRepoLabel, setNewRepoLabel] = useState('');
+  const [newRepoSubfolder, setNewRepoSubfolder] = useState('');
+  const [addRepoFormError, setAddRepoFormError] = useState<string | null>(null);
+
+  const activeRepo = useMemo(
+    () => savedRepos.find((r) => r.id === activeTab) || null,
+    [savedRepos, activeTab]
   );
-  const [bioSubCat, setBioSubCat] = useState<string>('ALL');
-  const [bioLicenseFilter, setBioLicenseFilter] = useState<string>('ALL');
-  const [bioSearch, setBioSearch] = useState('');
-  const [bioVisibleCount, setBioVisibleCount] = useState(60);
-  const [bioLoading, setBioLoading] = useState(false);
-  const [bioError, setBioError] = useState<string | null>(null);
 
-  const loadBioicons = useCallback(async (force = false) => {
-    setBioLoading(true);
-    setBioError(null);
-    try {
-      const cat = await fetchBioiconsCatalog(force);
-      setBioCatalog(cat);
-    } catch (err) {
-      setBioError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo cargar el catálogo de Bioicons.'
+  const activeCatalog = activeRepo ? repoCatalogs[activeRepo.id] || null : null;
+
+  const loadRepoIcons = useCallback(
+    async (entry: SavedGithubRepo, force = false) => {
+      setRepoLoadingId(entry.id);
+      setRepoError(null);
+      try {
+        const cat = await fetchRepoCatalog(entry, force);
+        setRepoCatalogs((prev) => ({ ...prev, [entry.id]: cat }));
+      } catch (err) {
+        setRepoError(
+          err instanceof Error
+            ? err.message
+            : `No se pudo sincronizar el repositorio "${entry.repo}".`
+        );
+      } finally {
+        setRepoLoadingId((cur) => (cur === entry.id ? null : cur));
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (isOpen && activeRepo) {
+      setRepoSubCat('ALL');
+      setRepoLicenseFilter('ALL');
+      setRepoSearch('');
+      setRepoVisibleCount(60);
+      setRepoError(null);
+      loadRepoIcons(activeRepo, false);
+    }
+  }, [isOpen, activeRepo, loadRepoIcons]);
+
+  useEffect(() => {
+    setRepoVisibleCount(60);
+  }, [repoSubCat, repoLicenseFilter, repoSearch]);
+
+  const handleAddGithubRepo = () => {
+    setAddRepoFormError(null);
+    const parsed = parseGithubRepoUrl(newRepoInput);
+    if (!parsed) {
+      setAddRepoFormError(
+        'Ingresa un repositorio válido como usuario/repositorio o la URL completa de GitHub.'
       );
-    } finally {
-      setBioLoading(false);
+      return;
     }
-  }, []);
-
-  useEffect(() => {
-    if (isOpen && activeTab === 'bioicons') {
-      loadBioicons(false);
+    const cleanSub =
+      newRepoSubfolder.trim().replace(/^\/+|\/+$/g, '') || parsed.subfolder;
+    const duplicate = savedRepos.find(
+      (r) =>
+        r.repo.toLowerCase() === parsed.repo.toLowerCase() &&
+        (r.subfolder || '').toLowerCase() === (cleanSub || '').toLowerCase()
+    );
+    if (duplicate) {
+      setActiveTab(duplicate.id);
+      setIsAddingRepo(false);
+      setNewRepoInput('');
+      setNewRepoLabel('');
+      setNewRepoSubfolder('');
+      return;
     }
-  }, [isOpen, activeTab, loadBioicons]);
 
-  useEffect(() => {
-    setBioVisibleCount(60);
-  }, [bioSubCat, bioLicenseFilter, bioSearch]);
+    const defaultLabel = parsed.repo.split('/')[1] || parsed.repo;
+    const newEntry: SavedGithubRepo = {
+      id: `repo-${Date.now()}`,
+      repo: parsed.repo,
+      label: newRepoLabel.trim() || defaultLabel,
+      subfolder: cleanSub || undefined,
+      builtin: false,
+      accent: 'purple',
+    };
+    const nextList = [...savedRepos, newEntry];
+    setSavedRepos(nextList);
+    saveGithubRepos(nextList);
+    setActiveTab(newEntry.id);
+    setIsAddingRepo(false);
+    setNewRepoInput('');
+    setNewRepoLabel('');
+    setNewRepoSubfolder('');
+  };
 
-  const filteredBioItems = useMemo(() => {
-    if (!bioCatalog) return [];
-    const q = bioSearch.trim().toLowerCase();
-    return bioCatalog.items.filter((item) => {
-      if (bioSubCat !== 'ALL' && item.category !== bioSubCat) return false;
-      if (bioLicenseFilter !== 'ALL') {
+  const handleRemoveGithubRepo = (repoId: string) => {
+    const nextList = savedRepos.filter((r) => r.id !== repoId);
+    setSavedRepos(nextList);
+    saveGithubRepos(nextList);
+    if (activeTab === repoId) {
+      setActiveTab(nextList[0]?.id || 'receptors');
+    }
+  };
+
+  const filteredRepoItems = useMemo(() => {
+    if (!activeCatalog) return [];
+    const q = repoSearch.trim().toLowerCase();
+    return activeCatalog.items.filter((item) => {
+      if (repoSubCat !== 'ALL' && item.category !== repoSubCat) return false;
+      if (repoLicenseFilter !== 'ALL') {
         const lic = (item.license || '').toUpperCase();
-        if (bioLicenseFilter === 'CC0' && lic !== 'CC0') return false;
-        if (bioLicenseFilter === 'CCBY' && !lic.startsWith('CC BY')) return false;
-        if (bioLicenseFilter === 'MIT' && lic !== 'MIT' && lic !== 'BSD') return false;
+        if (repoLicenseFilter === 'CC0' && lic !== 'CC0') return false;
+        if (repoLicenseFilter === 'CCBY' && !lic.startsWith('CC BY')) return false;
+        if (repoLicenseFilter === 'MIT' && lic !== 'MIT' && lic !== 'BSD') return false;
       }
       if (
         q &&
@@ -385,49 +455,11 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
       }
       return true;
     });
-  }, [bioCatalog, bioSubCat, bioLicenseFilter, bioSearch]);
-
-  const loadGithubIcons = useCallback(
-    async (targetRepo: string, force = false) => {
-      setGhLoading(true);
-      setGhError(null);
-      try {
-        const cat = await fetchGithubIconsCatalog(targetRepo, force);
-        setGhCatalog(cat);
-      } catch (err) {
-        setGhError(
-          err instanceof Error
-            ? err.message
-            : 'No se pudo sincronizar el repositorio de iconos.'
-        );
-      } finally {
-        setGhLoading(false);
-      }
-    },
-    []
-  );
-
-  useEffect(() => {
-    if (isOpen && activeTab === 'github') {
-      loadGithubIcons(ghRepo, false);
-    }
-  }, [isOpen, activeTab, ghRepo, loadGithubIcons]);
-
-  const filteredGhItems = useMemo(() => {
-    if (!ghCatalog) return [];
-    const q = ghSearch.trim().toLowerCase();
-    return ghCatalog.items.filter((item) => {
-      if (ghSubCat !== 'ALL' && item.category !== ghSubCat) return false;
-      if (q && !item.name.toLowerCase().includes(q) && !item.category.toLowerCase().includes(q)) {
-        return false;
-      }
-      return true;
-    });
-  }, [ghCatalog, ghSubCat, ghSearch]);
+  }, [activeCatalog, repoSubCat, repoLicenseFilter, repoSearch]);
 
   const handleInsertGithubIcon = async (item: GithubIconItem) => {
     setGhInsertingId(item.id);
-    setGhError(null);
+    setRepoError(null);
     try {
       if (item.ext === 'svg' && ghInsertMode === 'editable-svg' && onImportSvgCode) {
         const rawSvg = await fetchIconAsSvgText(item.url);
@@ -583,34 +615,75 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
           </button>
         </div>
 
-        {/* Category Tabs + GitHub Icons Repo + Create New Category */}
+        {/* Category Tabs + Linked GitHub Repos + Add Repo / Add Category */}
         <div className="gallery-tab-bar">
-          <button
-            className={`gh-tab-btn ${activeTab === 'github' ? 'active' : ''}`}
-            onClick={() => setActiveTab('github')}
-            title={`Iconos sincronizados en vivo desde github.com/${ghRepo}`}
-          >
-            <FolderGit2 size={13} />
-            <span>
-              GitHub Icons
-              {ghCatalog && ghCatalog.items.length > 0
-                ? ` (${ghCatalog.items.length})`
-                : ''}
-            </span>
-          </button>
+          {savedRepos.map((repoEntry) => {
+            const cat = repoCatalogs[repoEntry.id];
+            const isBio = repoEntry.repo.toLowerCase() === BIOICONS_REPO.toLowerCase();
+            const isAct = activeTab === repoEntry.id;
+            const accentCls =
+              repoEntry.accent === 'green' || isBio
+                ? 'bio-tab-btn'
+                : repoEntry.accent === 'purple'
+                ? 'custom-repo-tab-btn'
+                : 'gh-tab-btn';
+
+            if (!repoEntry.builtin) {
+              return (
+                <div
+                  key={repoEntry.id}
+                  className={`custom-cat-pill custom-repo-pill ${isAct ? 'active' : ''}`}
+                >
+                  <button
+                    onClick={() => setActiveTab(repoEntry.id)}
+                    title={`Repositorio GitHub: github.com/${repoEntry.repo}${
+                      repoEntry.subfolder ? `/${repoEntry.subfolder}` : ''
+                    }`}
+                  >
+                    <FolderGit2 size={12} />
+                    <span>
+                      {repoEntry.label}
+                      {cat && cat.items.length > 0 ? ` (${cat.items.length})` : ''}
+                    </span>
+                  </button>
+                  <button
+                    className="cat-del-x"
+                    title="Quitar este repositorio"
+                    onClick={() => handleRemoveGithubRepo(repoEntry.id)}
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
+              );
+            }
+
+            return (
+              <button
+                key={repoEntry.id}
+                className={`${accentCls} ${isAct ? 'active' : ''}`}
+                onClick={() => setActiveTab(repoEntry.id)}
+                title={`Repositorio GitHub en vivo: github.com/${repoEntry.repo}`}
+              >
+                {isBio ? <FlaskConical size={13} /> : <FolderGit2 size={13} />}
+                <span>
+                  {repoEntry.label}
+                  {cat && cat.items.length > 0 ? ` (${cat.items.length})` : ''}
+                </span>
+              </button>
+            );
+          })}
 
           <button
-            className={`bio-tab-btn ${activeTab === 'bioicons' ? 'active' : ''}`}
-            onClick={() => setActiveTab('bioicons')}
-            title={`Biblioteca científica open-source Bioicons (github.com/${BIOICONS_REPO})`}
+            className={`chip-btn add-repo-tab-btn ${isAddingRepo ? 'active' : ''}`}
+            onClick={() => {
+              setIsAddingRepo((v) => !v);
+              setIsAddingCat(false);
+              setAddRepoFormError(null);
+            }}
+            title="Enlazar un nuevo repositorio público de GitHub con iconos SVG/PNG"
           >
-            <FlaskConical size={13} />
-            <span>
-              Bioicons
-              {bioCatalog && bioCatalog.items.length > 0
-                ? ` (${bioCatalog.items.length})`
-                : ''}
-            </span>
+            <Plus size={13} />
+            <span>Añadir repositorio</span>
           </button>
 
           {BUILTIN_TABS.map((t) => {
@@ -687,8 +760,97 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
           )}
         </div>
 
-        {/* Per-Category Manual Add Strip (hidden on GitHub / Bioicons live repo tabs) */}
-        {activeTab !== 'github' && activeTab !== 'bioicons' && (
+        {/* Inline "+ Añadir repositorio" Panel */}
+        {isAddingRepo && (
+          <div className="add-repo-panel">
+            <div className="add-repo-head">
+              <div className="gh-repo-badge">
+                <FolderGit2 size={14} className="accent-icon" />
+                <strong>Añadir repositorio público de GitHub</strong>
+              </div>
+              <button
+                className="icon-btn"
+                onClick={() => setIsAddingRepo(false)}
+                title="Cerrar"
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            <div className="add-repo-grid">
+              <label className="add-repo-field add-repo-wide">
+                <span>URL o usuario/repositorio de GitHub</span>
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder="Ej. https://github.com/usuario/mis-iconos  o  usuario/mis-iconos"
+                  value={newRepoInput}
+                  onChange={(e) => setNewRepoInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleAddGithubRepo();
+                    if (e.key === 'Escape') setIsAddingRepo(false);
+                  }}
+                />
+              </label>
+
+              <label className="add-repo-field">
+                <span>Nombre en pestaña (opcional)</span>
+                <input
+                  type="text"
+                  placeholder="Ej. Mi Lab Icons"
+                  value={newRepoLabel}
+                  onChange={(e) => setNewRepoLabel(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleAddGithubRepo();
+                  }}
+                />
+              </label>
+
+              <label className="add-repo-field">
+                <span>Subcarpeta (opcional)</span>
+                <input
+                  type="text"
+                  placeholder="Ej. icons o static/svg"
+                  value={newRepoSubfolder}
+                  onChange={(e) => setNewRepoSubfolder(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleAddGithubRepo();
+                  }}
+                />
+              </label>
+            </div>
+
+            {addRepoFormError && <div className="video-error-box">{addRepoFormError}</div>}
+
+            <div className="add-repo-actions">
+              <span className="small-muted">
+                Se sincronizarán automáticamente todos los <code>.svg</code> y{' '}
+                <code>.png</code> organizados por carpetas.
+              </span>
+              <div className="add-repo-btns">
+                <button
+                  type="button"
+                  className="chip-btn"
+                  onClick={() => setIsAddingRepo(false)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className="chip-btn primary-chip"
+                  disabled={!newRepoInput.trim()}
+                  onClick={handleAddGithubRepo}
+                >
+                  <Plus size={12} />
+                  <span>Añadir y sincronizar</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Per-Category Manual Add Strip (hidden when browsing a live GitHub repo) */}
+        {!activeRepo && (
           <div className="gallery-add-strip">
             <span className="gallery-add-label">
               Agregar a <b>{activeTabName}</b>:
@@ -726,85 +888,66 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
           </div>
         )}
 
-        {/* GitHub Live Icons Repository Toolbar */}
-        {activeTab === 'github' && (
+        {/* Unified Live GitHub Repository Toolbar (SVGlab-icons, Bioicons, or any added repo) */}
+        {activeRepo && (
           <div className="gh-icons-toolbar">
             <div className="gh-repo-row">
-              {isEditingGhRepo ? (
-                <div className="gh-repo-edit-inline">
-                  <input
-                    type="text"
-                    autoFocus
-                    placeholder="DotStefano/SVGlab-icons"
-                    value={ghRepoDraft}
-                    onChange={(e) => setGhRepoDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        const clean = parseGithubRepoInput(ghRepoDraft);
-                        saveIconsRepo(clean);
-                        setGhRepo(clean);
-                        setGhSubCat('ALL');
-                        setIsEditingGhRepo(false);
-                        loadGithubIcons(clean, true);
-                      }
-                      if (e.key === 'Escape') setIsEditingGhRepo(false);
-                    }}
-                  />
-                  <button
-                    className="chip-btn primary-chip gallery-mini-chip"
-                    onClick={() => {
-                      const clean = parseGithubRepoInput(ghRepoDraft);
-                      saveIconsRepo(clean);
-                      setGhRepo(clean);
-                      setGhSubCat('ALL');
-                      setIsEditingGhRepo(false);
-                      loadGithubIcons(clean, true);
-                    }}
-                  >
-                    Conectar
-                  </button>
-                  <button
-                    className="icon-btn"
-                    onClick={() => setIsEditingGhRepo(false)}
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              ) : (
-                <div className="gh-repo-badge">
+              <div className="gh-repo-badge">
+                {activeRepo.repo.toLowerCase() === BIOICONS_REPO.toLowerCase() ? (
+                  <FlaskConical size={13} className="bio-accent-icon" />
+                ) : (
                   <FolderGit2 size={13} />
-                  <span>
-                    Repo en vivo: <b>{ghRepo}</b>
-                  </span>
-                  <button
-                    className="link-mini-btn"
-                    onClick={() => {
-                      setGhRepoDraft(ghRepo);
-                      setIsEditingGhRepo(true);
-                    }}
+                )}
+                <span>
+                  Repo en vivo:{' '}
+                  <a
+                    href={`https://github.com/${activeRepo.repo}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="gh-repo-link"
                   >
-                    Cambiar
-                  </button>
-                </div>
-              )}
+                    <b>{activeRepo.repo}</b>
+                  </a>
+                  {activeRepo.subfolder ? (
+                    <code className="gh-subpath-badge">/{activeRepo.subfolder}</code>
+                  ) : null}
+                </span>
+              </div>
 
               <div className="gh-search-wrap">
                 <Search size={12} />
                 <input
                   type="text"
-                  placeholder="Buscar icono..."
-                  value={ghSearch}
-                  onChange={(e) => setGhSearch(e.target.value)}
+                  placeholder="Buscar icono o categoría..."
+                  value={repoSearch}
+                  onChange={(e) => setRepoSearch(e.target.value)}
                 />
               </div>
 
+              {activeCatalog?.hasLicenses && (
+                <select
+                  className="bio-license-select"
+                  value={repoLicenseFilter}
+                  onChange={(e) => setRepoLicenseFilter(e.target.value)}
+                  title="Filtrar por licencia"
+                >
+                  <option value="ALL">Todas las licencias</option>
+                  <option value="CC0">Solo CC0 (Dominio público)</option>
+                  <option value="CCBY">CC BY (Con atribución)</option>
+                  <option value="MIT">MIT / BSD</option>
+                </select>
+              )}
+
               <button
                 className="chip-btn gallery-mini-chip"
-                disabled={ghLoading}
-                onClick={() => loadGithubIcons(ghRepo, true)}
+                disabled={repoLoadingId === activeRepo.id}
+                onClick={() => loadRepoIcons(activeRepo, true)}
                 title="Sincronizar nuevos iconos desde GitHub ahora"
               >
-                <RefreshCw size={12} className={ghLoading ? 'spin-icon' : ''} />
+                <RefreshCw
+                  size={12}
+                  className={repoLoadingId === activeRepo.id ? 'spin-icon' : ''}
+                />
                 <span>Actualizar</span>
               </button>
             </div>
@@ -829,117 +972,28 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
                   Nodo conectable
                 </button>
               </div>
-            </div>
-
-            {ghCatalog && ghCatalog.categories.length > 0 && (
-              <div className="gh-subcats-row">
-                <button
-                  className={`gh-subcat-pill ${ghSubCat === 'ALL' ? 'active' : ''}`}
-                  onClick={() => setGhSubCat('ALL')}
-                >
-                  Todos ({ghCatalog.items.length})
-                </button>
-                {ghCatalog.categories.map((cat) => {
-                  const cnt = ghCatalog.items.filter((i) => i.category === cat).length;
-                  return (
-                    <button
-                      key={cat}
-                      className={`gh-subcat-pill ${ghSubCat === cat ? 'active' : ''}`}
-                      onClick={() => setGhSubCat(cat)}
-                    >
-                      {cat} ({cnt})
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {ghError && <div className="video-error-box">{ghError}</div>}
-          </div>
-        )}
-
-        {/* Open-Source Bioicons Library Toolbar */}
-        {activeTab === 'bioicons' && (
-          <div className="gh-icons-toolbar">
-            <div className="gh-repo-row">
-              <div className="gh-repo-badge">
-                <FlaskConical size={13} className="bio-accent-icon" />
-                <span>
-                  Catálogo <b>Bioicons</b> ({BIOICONS_REPO})
+              {activeRepo.repo.toLowerCase() === BIOICONS_REPO.toLowerCase() && (
+                <span className="bio-credit-note">
+                  Fuente: <b>bioicons.com</b> · Verifica la licencia (CC0 / CC BY / MIT) al publicar.
                 </span>
-              </div>
-
-              <div className="gh-search-wrap">
-                <Search size={12} />
-                <input
-                  type="text"
-                  placeholder="Buscar ej. neuron, dna, pipette..."
-                  value={bioSearch}
-                  onChange={(e) => setBioSearch(e.target.value)}
-                />
-              </div>
-
-              <select
-                className="bio-license-select"
-                value={bioLicenseFilter}
-                onChange={(e) => setBioLicenseFilter(e.target.value)}
-                title="Filtrar por licencia"
-              >
-                <option value="ALL">Todas las licencias</option>
-                <option value="CC0">Solo CC0 (Dominio público)</option>
-                <option value="CCBY">CC BY (Con atribución)</option>
-                <option value="MIT">MIT / BSD</option>
-              </select>
-
-              <button
-                className="chip-btn gallery-mini-chip"
-                disabled={bioLoading}
-                onClick={() => loadBioicons(true)}
-                title="Actualizar catálogo Bioicons desde GitHub"
-              >
-                <RefreshCw size={12} className={bioLoading ? 'spin-icon' : ''} />
-                <span>Actualizar</span>
-              </button>
+              )}
             </div>
 
-            <div className="gh-mode-row">
-              <span className="gh-mode-label">Insertar .svg como:</span>
-              <div className="segmented-control mini-toggle-seg">
-                <button
-                  type="button"
-                  className={ghInsertMode === 'editable-svg' ? 'active' : ''}
-                  onClick={() => setGhInsertMode('editable-svg')}
-                >
-                  SVG Editable (colores y trazos)
-                </button>
-                <button
-                  type="button"
-                  className={ghInsertMode === 'node' ? 'active' : ''}
-                  onClick={() => setGhInsertMode('node')}
-                >
-                  Nodo conectable
-                </button>
-              </div>
-              <span className="bio-credit-note">
-                Fuente: <b>bioicons.com</b> · Verifica la licencia (CC0 / CC BY / MIT) al publicar.
-              </span>
-            </div>
-
-            {bioCatalog && bioCatalog.categories.length > 0 && (
+            {activeCatalog && activeCatalog.categories.length > 0 && (
               <div className="gh-subcats-row bio-subcats-scroll">
                 <button
-                  className={`gh-subcat-pill ${bioSubCat === 'ALL' ? 'active' : ''}`}
-                  onClick={() => setBioSubCat('ALL')}
+                  className={`gh-subcat-pill ${repoSubCat === 'ALL' ? 'active' : ''}`}
+                  onClick={() => setRepoSubCat('ALL')}
                 >
-                  Todos ({bioCatalog.items.length})
+                  Todos ({activeCatalog.items.length})
                 </button>
-                {bioCatalog.categories.map((cat) => {
-                  const cnt = bioCatalog.items.filter((i) => i.category === cat).length;
+                {activeCatalog.categories.map((cat) => {
+                  const cnt = activeCatalog.items.filter((i) => i.category === cat).length;
                   return (
                     <button
                       key={cat}
-                      className={`gh-subcat-pill ${bioSubCat === cat ? 'active' : ''}`}
-                      onClick={() => setBioSubCat(cat)}
+                      className={`gh-subcat-pill ${repoSubCat === cat ? 'active' : ''}`}
+                      onClick={() => setRepoSubCat(cat)}
                     >
                       {cat} ({cnt})
                     </button>
@@ -948,7 +1002,7 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
               </div>
             )}
 
-            {bioError && <div className="video-error-box">{bioError}</div>}
+            {repoError && <div className="video-error-box">{repoError}</div>}
           </div>
         )}
 
@@ -983,23 +1037,26 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
           </div>
         )}
 
-        {/* Shapes Grid (GitHub Repo OR Built-in + User-Added in this Category) */}
+        {/* Shapes Grid (Live GitHub Repo OR Built-in + User-Added in this Category) */}
         <div className="gallery-grid">
-          {activeTab === 'github' ? (
-            ghLoading && !ghCatalog ? (
+          {activeRepo ? (
+            repoLoadingId === activeRepo.id && !activeCatalog ? (
               <div className="gallery-empty">
                 <Loader2 size={20} className="spin-icon" style={{ marginBottom: 6 }} />
-                <p>Sincronizando iconos desde <b>{ghRepo}</b>…</p>
+                <p>
+                  Sincronizando iconos desde <b>{activeRepo.repo}</b>…
+                </p>
               </div>
-            ) : filteredGhItems.length === 0 ? (
+            ) : filteredRepoItems.length === 0 ? (
               <div className="gallery-empty">
                 <p>
-                  {ghCatalog && ghCatalog.items.length > 0 ? (
-                    'No hay iconos que coincidan con tu búsqueda.'
+                  {activeCatalog && activeCatalog.items.length > 0 ? (
+                    'No hay iconos que coincidan con tu búsqueda o filtro.'
                   ) : (
                     <>
-                      Aún no hay archivos <code>.svg</code> o <code>.png</code> en{' '}
-                      <b>{ghRepo}</b>.<br />
+                      Aún no se encontraron archivos <code>.svg</code> o <code>.png</code>{' '}
+                      en <b>{activeRepo.repo}</b>
+                      {activeRepo.subfolder ? `/${activeRepo.subfolder}` : ''}.<br />
                       Sube tus iconos organizados en carpetas (ej.{' '}
                       <code>Receptores/EGFR.svg</code>,{' '}
                       <code>Celulas/Neurona.svg</code>) y pulsa <b>Actualizar</b>:
@@ -1009,44 +1066,8 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
                 </p>
               </div>
             ) : (
-              filteredGhItems.map((item) => (
-                <button
-                  key={item.id}
-                  className="gallery-item-card"
-                  disabled={ghInsertingId === item.id}
-                  onClick={() => handleInsertGithubIcon(item)}
-                  title={`${item.category} / ${item.name} (.${item.ext})`}
-                >
-                  {ghInsertingId === item.id ? (
-                    <Loader2 size={22} className="spin-icon" />
-                  ) : (
-                    <img
-                      src={item.url}
-                      alt={item.name}
-                      loading="lazy"
-                      className="gallery-custom-img"
-                    />
-                  )}
-                  <span>{item.name}</span>
-                  <small className="gh-item-cat-tag">{item.category}</small>
-                </button>
-              ))
-            )
-          ) : activeTab === 'bioicons' ? (
-            bioLoading && !bioCatalog ? (
-              <div className="gallery-empty">
-                <Loader2 size={20} className="spin-icon" style={{ marginBottom: 6 }} />
-                <p>
-                  Cargando catálogo científico <b>Bioicons</b> ({BIOICONS_REPO})…
-                </p>
-              </div>
-            ) : filteredBioItems.length === 0 ? (
-              <div className="gallery-empty">
-                <p>No se encontraron iconos en Bioicons con ese filtro o búsqueda.</p>
-              </div>
-            ) : (
               <>
-                {filteredBioItems.slice(0, bioVisibleCount).map((item) => (
+                {filteredRepoItems.slice(0, repoVisibleCount).map((item) => (
                   <button
                     key={item.id}
                     className="gallery-item-card"
@@ -1075,14 +1096,14 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
                     </div>
                   </button>
                 ))}
-                {filteredBioItems.length > bioVisibleCount && (
+                {filteredRepoItems.length > repoVisibleCount && (
                   <div className="bio-load-more-wrap">
                     <button
                       type="button"
                       className="chip-btn primary-chip"
-                      onClick={() => setBioVisibleCount((c) => c + 60)}
+                      onClick={() => setRepoVisibleCount((c) => c + 60)}
                     >
-                      Cargar 60 más ({filteredBioItems.length - bioVisibleCount}{' '}
+                      Cargar 60 más ({filteredRepoItems.length - repoVisibleCount}{' '}
                       restantes)
                     </button>
                   </div>

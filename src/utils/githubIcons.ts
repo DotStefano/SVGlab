@@ -1,10 +1,19 @@
 export const DEFAULT_ICONS_REPO = 'DotStefano/SVGlab-icons';
 export const BIOICONS_REPO = 'duerrsimon/bioicons';
-const REPO_STORAGE_KEY = 'svglab_gh_icons_repo_v1';
-const CACHE_STORAGE_KEY = 'svglab_gh_icons_cache_v1';
-const BIOICONS_CACHE_KEY = 'svglab_bioicons_cache_v1';
-const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
-const BIOICONS_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+const REPOS_LIST_STORAGE_KEY = 'svglab_gh_repos_list_v1';
+const CACHE_PREFIX = 'svglab_gh_repo_cache_v2::';
+const SMALL_REPO_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const LARGE_REPO_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+export interface SavedGithubRepo {
+  id: string;
+  repo: string; // e.g. "DotStefano/SVGlab-icons"
+  label: string; // Display tab name
+  subfolder?: string; // Optional folder prefix e.g. "static/icons"
+  builtin?: boolean;
+  accent?: 'blue' | 'green' | 'purple';
+}
 
 export interface GithubIconItem {
   id: string;
@@ -23,50 +32,93 @@ export interface GithubIconsCatalog {
   fetchedAt: number;
   items: GithubIconItem[];
   categories: string[];
+  hasLicenses: boolean;
 }
+
+export const DEFAULT_SAVED_REPOS: SavedGithubRepo[] = [
+  {
+    id: 'repo-svglab-icons',
+    repo: DEFAULT_ICONS_REPO,
+    label: 'SVGlab-icons',
+    builtin: true,
+    accent: 'blue',
+  },
+  {
+    id: 'repo-bioicons',
+    repo: BIOICONS_REPO,
+    label: 'Bioicons',
+    subfolder: 'static/icons',
+    builtin: true,
+    accent: 'green',
+  },
+];
 
 const VALID_EXT_RE = /\.(svg|png|jpe?g|webp)$/i;
 
-export function parseGithubRepoInput(input: string): string {
-  const cleaned = input
-    .trim()
+/**
+ * Parses a GitHub repository input like:
+ * - "owner/repo"
+ * - "https://github.com/owner/repo"
+ * - "https://github.com/owner/repo/tree/main/icons/biology"
+ */
+export function parseGithubRepoUrl(input: string): {
+  repo: string;
+  subfolder?: string;
+} | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  const cleaned = trimmed
     .replace(/^https?:\/\/(www\.)?github\.com\//i, '')
     .replace(/\.git$/i, '')
     .replace(/^\/+|\/+$/g, '');
+
   const parts = cleaned.split('/').filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0]}/${parts[1]}`;
+  if (parts.length < 2) return null;
+
+  const owner = parts[0];
+  const repoName = parts[1];
+  if (!owner || !repoName) return null;
+
+  let subfolder: string | undefined;
+  // Support pasted URLs like github.com/owner/repo/tree/main/path/to/icons
+  if (parts.length >= 5 && (parts[2] === 'tree' || parts[2] === 'blob')) {
+    subfolder = parts.slice(4).join('/');
+  } else if (parts.length >= 3 && parts[2] !== 'tree' && parts[2] !== 'blob') {
+    subfolder = parts.slice(2).join('/');
   }
-  return DEFAULT_ICONS_REPO;
+
+  return {
+    repo: `${owner}/${repoName}`,
+    subfolder: subfolder?.replace(/^\/+|\/+$/g, '') || undefined,
+  };
 }
 
-export function getSavedIconsRepo(): string {
+export function getSavedGithubRepos(): SavedGithubRepo[] {
   try {
-    const raw = localStorage.getItem(REPO_STORAGE_KEY);
-    if (raw && raw.includes('/')) return raw;
+    const raw = localStorage.getItem(REPOS_LIST_STORAGE_KEY);
+    if (!raw) return DEFAULT_SAVED_REPOS;
+    const parsed = JSON.parse(raw) as SavedGithubRepo[];
+    if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_SAVED_REPOS;
+    // Ensure builtins exist
+    const existingIds = new Set(parsed.map((r) => r.id));
+    const merged = [...parsed];
+    for (const def of DEFAULT_SAVED_REPOS) {
+      if (!existingIds.has(def.id)) {
+        merged.unshift(def);
+      }
+    }
+    return merged;
   } catch {
-    // Ignore
+    return DEFAULT_SAVED_REPOS;
   }
-  return DEFAULT_ICONS_REPO;
 }
 
-export function saveIconsRepo(repo: string) {
+export function saveGithubRepos(repos: SavedGithubRepo[]) {
   try {
-    localStorage.setItem(REPO_STORAGE_KEY, parseGithubRepoInput(repo));
+    localStorage.setItem(REPOS_LIST_STORAGE_KEY, JSON.stringify(repos));
   } catch {
-    // Ignore
-  }
-}
-
-export function getCachedGithubCatalog(repo: string): GithubIconsCatalog | null {
-  try {
-    const raw = localStorage.getItem(CACHE_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as GithubIconsCatalog;
-    if (parsed.repo.toLowerCase() !== repo.toLowerCase()) return null;
-    return parsed;
-  } catch {
-    return null;
+    // Ignore storage quota errors
   }
 }
 
@@ -76,118 +128,6 @@ function prettifyName(fileName: string): string {
     .replace(/[_-]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-function encodePathSegments(path: string): string {
-  return path
-    .split('/')
-    .map((seg) => encodeURIComponent(seg))
-    .join('/');
-}
-
-/**
- * Fetches all image/SVG icons from a public GitHub repository, grouping them by top-level folder.
- */
-export async function fetchGithubIconsCatalog(
-  repoInput: string,
-  forceRefresh = false
-): Promise<GithubIconsCatalog> {
-  const repo = parseGithubRepoInput(repoInput);
-  const cached = getCachedGithubCatalog(repo);
-  if (!forceRefresh && cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
-    return cached;
-  }
-
-  // Try 'main' first, then fallback to 'master'
-  const branches = ['main', 'master'];
-  let treeData: { tree?: { path: string; type: string }[] } | null = null;
-  let usedBranch = 'main';
-  let lastError = '';
-
-  for (const br of branches) {
-    const apiUrl = `https://api.github.com/repos/${repo}/git/trees/${br}?recursive=1`;
-    const resp = await fetch(apiUrl, {
-      headers: { Accept: 'application/vnd.github+json' },
-    });
-    if (resp.ok) {
-      treeData = (await resp.json()) as { tree?: { path: string; type: string }[] };
-      usedBranch = br;
-      break;
-    }
-    if (resp.status === 404) {
-      lastError = `No se encontró el repositorio público "${repo}" (o está vacío sin commits todavía).`;
-      continue;
-    }
-    if (resp.status === 409) {
-      // Empty repository (no commits yet)
-      const emptyCatalog: GithubIconsCatalog = {
-        repo,
-        branch: br,
-        fetchedAt: Date.now(),
-        items: [],
-        categories: [],
-      };
-      return emptyCatalog;
-    }
-    if (resp.status === 403) {
-      throw new Error(
-        'Límite temporal de consultas de GitHub API alcanzado. Intenta de nuevo en unos minutos.'
-      );
-    }
-    lastError = `Error ${resp.status} al consultar GitHub.`;
-  }
-
-  if (!treeData) {
-    throw new Error(
-      lastError || `No se pudo leer el repositorio "${repo}". Verifica que sea público.`
-    );
-  }
-
-  const entries = (treeData.tree || []).filter(
-    (entry) =>
-      entry.type === 'blob' &&
-      VALID_EXT_RE.test(entry.path) &&
-      !entry.path.startsWith('.')
-  );
-
-  const items: GithubIconItem[] = entries.map((entry) => {
-    const parts = entry.path.split('/');
-    const fileName = parts[parts.length - 1];
-    const folder = parts.length > 1 ? prettifyName(parts[0]) : 'General';
-    const ext = fileName.split('.').pop()?.toLowerCase() || 'svg';
-    const rawUrl = `https://raw.githubusercontent.com/${repo}/${usedBranch}/${encodePathSegments(
-      entry.path
-    )}`;
-    return {
-      id: `gh-${entry.path}`,
-      name: prettifyName(fileName) || fileName,
-      category: folder || 'General',
-      path: entry.path,
-      url: rawUrl,
-      ext,
-    };
-  });
-
-  items.sort((a, b) => a.name.localeCompare(b.name));
-  const categories = Array.from(new Set(items.map((i) => i.category))).sort((a, b) =>
-    a.localeCompare(b)
-  );
-
-  const catalog: GithubIconsCatalog = {
-    repo,
-    branch: usedBranch,
-    fetchedAt: Date.now(),
-    items,
-    categories,
-  };
-
-  try {
-    localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(catalog));
-  } catch {
-    // Ignore storage errors
-  }
-
-  return catalog;
 }
 
 function prettifyLicense(raw: string): string {
@@ -204,61 +144,115 @@ function prettifyLicense(raw: string): string {
     .trim();
 }
 
-function buildBioiconItem(path: string, branch: string): GithubIconItem | null {
-  // Bioicons structure: static/icons/<license>/<category>/<author>/<file>.svg
-  const rel = path.replace(/^static\/icons\//i, '');
-  const parts = rel.split('/').filter(Boolean);
-  if (parts.length < 2) return null;
-  const fileName = parts[parts.length - 1];
-  const ext = fileName.split('.').pop()?.toLowerCase() || 'svg';
-  const license = parts.length >= 4 ? prettifyLicense(parts[0]) : undefined;
-  const category =
-    parts.length >= 4
-      ? prettifyName(parts[1])
-      : parts.length === 3
-      ? prettifyName(parts[1])
-      : prettifyName(parts[0]);
-  const author = parts.length >= 4 ? prettifyName(parts[2]) : undefined;
-  const url = `https://raw.githubusercontent.com/${BIOICONS_REPO}/${branch}/${encodePathSegments(
-    path
-  )}`;
-  return {
-    id: `bio-${path}`,
-    name: prettifyName(fileName) || fileName,
-    category: category || 'General',
-    path,
-    url,
-    ext,
-    license,
-    author,
-  };
+function encodePathSegments(path: string): string {
+  return path
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
 }
 
-interface CompactBioiconsCache {
+function getCacheKey(repo: string, subfolder?: string): string {
+  return `${CACHE_PREFIX}${repo.toLowerCase()}::${(subfolder || '').toLowerCase()}`;
+}
+
+function isBioiconsLayout(repo: string, relParts: string[]): boolean {
+  if (repo.toLowerCase() === BIOICONS_REPO.toLowerCase() && relParts.length >= 4) {
+    return true;
+  }
+  const first = (relParts[0] || '').toLowerCase();
+  return (
+    relParts.length >= 4 &&
+    (first === 'cc-0' ||
+      first === 'cc0' ||
+      first.startsWith('cc-by') ||
+      first === 'mit' ||
+      first === 'bsd')
+  );
+}
+
+function buildRepoItemsFromPaths(
+  repo: string,
+  branch: string,
+  paths: string[],
+  subfolder?: string
+): GithubIconItem[] {
+  const prefix = subfolder
+    ? `${subfolder.replace(/^\/+|\/+$/g, '').toLowerCase()}/`
+    : '';
+
+  const items: GithubIconItem[] = [];
+  for (const path of paths) {
+    const rel =
+      prefix && path.toLowerCase().startsWith(prefix)
+        ? path.slice(prefix.length)
+        : path;
+    const parts = rel.split('/').filter(Boolean);
+    if (parts.length === 0) continue;
+
+    const fileName = parts[parts.length - 1];
+    const ext = fileName.split('.').pop()?.toLowerCase() || 'svg';
+    const url = `https://raw.githubusercontent.com/${repo}/${branch}/${encodePathSegments(
+      path
+    )}`;
+
+    if (isBioiconsLayout(repo, parts)) {
+      items.push({
+        id: `gh-${repo}-${path}`,
+        name: prettifyName(fileName) || fileName,
+        category: prettifyName(parts[1]) || 'General',
+        path,
+        url,
+        ext,
+        license: prettifyLicense(parts[0]),
+        author: prettifyName(parts[2]),
+      });
+    } else {
+      const folder = parts.length > 1 ? prettifyName(parts[0]) : 'General';
+      items.push({
+        id: `gh-${repo}-${path}`,
+        name: prettifyName(fileName) || fileName,
+        category: folder || 'General',
+        path,
+        url,
+        ext,
+      });
+    }
+  }
+
+  items.sort((a, b) => a.name.localeCompare(b.name));
+  return items;
+}
+
+interface CompactRepoCache {
   branch: string;
   fetchedAt: number;
   paths: string[];
 }
 
-export function getCachedBioiconsCatalog(): GithubIconsCatalog | null {
+export function getCachedRepoCatalog(
+  entry: SavedGithubRepo
+): GithubIconsCatalog | null {
   try {
-    const raw = localStorage.getItem(BIOICONS_CACHE_KEY);
+    const raw = localStorage.getItem(getCacheKey(entry.repo, entry.subfolder));
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as CompactBioiconsCache;
-    if (!Array.isArray(parsed.paths) || parsed.paths.length === 0) return null;
-    const items = parsed.paths
-      .map((p) => buildBioiconItem(p, parsed.branch))
-      .filter((x): x is GithubIconItem => Boolean(x));
-    items.sort((a, b) => a.name.localeCompare(b.name));
+    const parsed = JSON.parse(raw) as CompactRepoCache;
+    if (!Array.isArray(parsed.paths)) return null;
+    const items = buildRepoItemsFromPaths(
+      entry.repo,
+      parsed.branch,
+      parsed.paths,
+      entry.subfolder
+    );
     const categories = Array.from(new Set(items.map((i) => i.category))).sort((a, b) =>
       a.localeCompare(b)
     );
     return {
-      repo: BIOICONS_REPO,
+      repo: entry.repo,
       branch: parsed.branch,
       fetchedAt: parsed.fetchedAt,
       items,
       categories,
+      hasLicenses: items.some((i) => Boolean(i.license)),
     };
   } catch {
     return null;
@@ -266,15 +260,19 @@ export function getCachedBioiconsCatalog(): GithubIconsCatalog | null {
 }
 
 /**
- * Fetches the open-source Bioicons scientific vector catalog (duerrsimon/bioicons)
- * directly from GitHub, parsing license, category, and author metadata from static/icons/.
+ * Fetches all SVG / image icons from any public GitHub repository (with optional subfolder),
+ * grouping them automatically by folder (or Bioicons license/category/author structure).
  */
-export async function fetchBioiconsCatalog(
+export async function fetchRepoCatalog(
+  entry: SavedGithubRepo,
   forceRefresh = false
 ): Promise<GithubIconsCatalog> {
-  const cached = getCachedBioiconsCatalog();
-  if (!forceRefresh && cached && Date.now() - cached.fetchedAt < BIOICONS_TTL_MS) {
-    return cached;
+  const cached = getCachedRepoCatalog(entry);
+  if (!forceRefresh && cached) {
+    const ttl = cached.items.length > 200 ? LARGE_REPO_TTL_MS : SMALL_REPO_TTL_MS;
+    if (Date.now() - cached.fetchedAt < ttl) {
+      return cached;
+    }
   }
 
   const branches = ['main', 'master'];
@@ -283,7 +281,7 @@ export async function fetchBioiconsCatalog(
   let lastError = '';
 
   for (const br of branches) {
-    const apiUrl = `https://api.github.com/repos/${BIOICONS_REPO}/git/trees/${br}?recursive=1`;
+    const apiUrl = `https://api.github.com/repos/${entry.repo}/git/trees/${br}?recursive=1`;
     const resp = await fetch(apiUrl, {
       headers: { Accept: 'application/vnd.github+json' },
     });
@@ -292,52 +290,82 @@ export async function fetchBioiconsCatalog(
       usedBranch = br;
       break;
     }
+    if (resp.status === 404) {
+      lastError = `No se encontró el repositorio público "${entry.repo}" (o está vacío sin commits).`;
+      continue;
+    }
+    if (resp.status === 409) {
+      return {
+        repo: entry.repo,
+        branch: br,
+        fetchedAt: Date.now(),
+        items: [],
+        categories: [],
+        hasLicenses: false,
+      };
+    }
     if (resp.status === 403) {
       if (cached) return cached;
       throw new Error(
         'Límite temporal de GitHub API alcanzado. Intenta de nuevo en unos minutos.'
       );
     }
-    lastError = `Error ${resp.status} al cargar Bioicons desde GitHub.`;
+    lastError = `Error ${resp.status} al consultar GitHub.`;
   }
 
   if (!treeData) {
     if (cached) return cached;
-    throw new Error(lastError || 'No se pudo cargar el catálogo de Bioicons.');
+    throw new Error(
+      lastError ||
+        `No se pudo leer el repositorio "${entry.repo}". Verifica que sea público.`
+    );
   }
 
+  const cleanSub = entry.subfolder?.replace(/^\/+|\/+$/g, '').toLowerCase();
+  const isBioRepo = entry.repo.toLowerCase() === BIOICONS_REPO.toLowerCase();
+
   const paths = (treeData.tree || [])
-    .filter(
-      (entry) =>
-        entry.type === 'blob' &&
-        /^static\/icons\/.+\.svg$/i.test(entry.path)
-    )
-    .map((entry) => entry.path);
+    .filter((item) => {
+      if (item.type !== 'blob') return false;
+      if (item.path.startsWith('.')) return false;
+      if (isBioRepo && !item.path.toLowerCase().endsWith('.svg')) return false;
+      if (!VALID_EXT_RE.test(item.path)) return false;
+      if (cleanSub) {
+        return item.path.toLowerCase().startsWith(`${cleanSub}/`);
+      }
+      return true;
+    })
+    .map((item) => item.path);
 
-  const items = paths
-    .map((p) => buildBioiconItem(p, usedBranch))
-    .filter((x): x is GithubIconItem => Boolean(x));
-
-  items.sort((a, b) => a.name.localeCompare(b.name));
+  const items = buildRepoItemsFromPaths(
+    entry.repo,
+    usedBranch,
+    paths,
+    entry.subfolder
+  );
   const categories = Array.from(new Set(items.map((i) => i.category))).sort((a, b) =>
     a.localeCompare(b)
   );
 
   const catalog: GithubIconsCatalog = {
-    repo: BIOICONS_REPO,
+    repo: entry.repo,
     branch: usedBranch,
     fetchedAt: Date.now(),
     items,
     categories,
+    hasLicenses: items.some((i) => Boolean(i.license)),
   };
 
   try {
-    const compact: CompactBioiconsCache = {
+    const compact: CompactRepoCache = {
       branch: usedBranch,
       fetchedAt: catalog.fetchedAt,
       paths,
     };
-    localStorage.setItem(BIOICONS_CACHE_KEY, JSON.stringify(compact));
+    localStorage.setItem(
+      getCacheKey(entry.repo, entry.subfolder),
+      JSON.stringify(compact)
+    );
   } catch {
     // Ignore storage quota errors
   }

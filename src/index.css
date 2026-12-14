@@ -4475,3 +4475,121 @@ button {
   justify-content: center;
   padding: 8px 0 4px;
 }
+
+/* ==================== MULTI-REPO "+ AÑADIR REPOSITORIO" UI ==================== */
+.add-repo-tab-btn {
+  border-style: dashed !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+  background: #f8fbff !important;
+}
+
+.add-repo-tab-btn.active,
+.add-repo-tab-btn:hover {
+  background: #eff6ff !important;
+  border-color: #2563eb !important;
+}
+
+.custom-repo-pill {
+  border-color: #c4b5fd !important;
+}
+
+.custom-repo-pill button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #5b21b6;
+}
+
+.custom-repo-pill.active {
+  background: #6d28d9 !important;
+  border-color: #6d28d9 !important;
+}
+
+.custom-repo-pill.active button {
+  color: #ffffff !important;
+}
+
+.add-repo-panel {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8fbff;
+  border: 1px solid #bfdbfe;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.add-repo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.add-repo-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.add-repo-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.add-repo-field.add-repo-wide {
+  grid-column: 1 / -1;
+}
+
+.add-repo-field input {
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.add-repo-field input:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+}
+
+.add-repo-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.add-repo-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gh-repo-link {
+  color: #1e3a8a;
+  text-decoration: none;
+}
+
+.gh-repo-link:hover {
+  text-decoration: underline;
+}
+
+.gh-subpath-badge {
+  margin-left: 4px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 10.5px;
+}
