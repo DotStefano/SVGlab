@@ -3,6 +3,7 @@ import {
   Atom,
   Box,
   CircleDot,
+  FlaskConical,
   Focus,
   Hand,
   Layers,
@@ -33,6 +34,7 @@ interface PathwayToolbarProps {
   svgLayerCount: number;
   onToggleLayers: () => void;
   onOpenShapeGallery: () => void;
+  onOpenChemModal: () => void;
   onOpenTemplatesModal: () => void;
   onOpenPdbModal: () => void;
   hasFocusRegion: boolean;
@@ -53,6 +55,7 @@ export const PathwayToolbar: React.FC<PathwayToolbarProps> = ({
   svgLayerCount,
   onToggleLayers,
   onOpenShapeGallery,
+  onOpenChemModal,
   onOpenTemplatesModal,
   onOpenPdbModal,
   hasFocusRegion,
@@ -174,6 +177,20 @@ export const PathwayToolbar: React.FC<PathwayToolbarProps> = ({
           <span>Icons</span>
           <span className="tool-tooltip">
             Icons: Bioicons, SVGlab-icons, Repositorios, Receptores y Células (G)
+          </span>
+        </button>
+
+        <button
+          className="dock-tile-btn"
+          onClick={() => {
+            setOpenFlyout(null);
+            onOpenChemModal();
+          }}
+        >
+          <FlaskConical size={17} />
+          <span>Química</span>
+          <span className="tool-tooltip">
+            Dibujador Químico 2D (ChemDraw, SMILES, valencias, R/S y PubChem)
           </span>
         </button>
 

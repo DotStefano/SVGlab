@@ -1741,6 +1741,7 @@ export const PathwayEditor: React.FC = () => {
           svgLayerCount={svgLayers.length}
           onToggleLayers={() => setIsLayersOpen((v) => !v)}
           onOpenShapeGallery={() => setIsGalleryOpen(true)}
+          onOpenChemModal={() => setIsMoleculeOpen(true)}
           onOpenTemplatesModal={() => setIsTemplatesOpen(true)}
           onOpenPdbModal={() => setIsPdbOpen(true)}
           hasFocusRegion={Boolean(project.focusRegion)}
