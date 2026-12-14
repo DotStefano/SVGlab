@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { User } from '@supabase/supabase-js';
 import {
   AlignCenterHorizontal,
   Atom,
+  Cloud,
   Code2,
   Dna,
   FileJson,
@@ -21,6 +23,11 @@ import { KREBS_TEMPLATE } from '../../data/krebs';
 import { buildRespirationUnifiedTemplate } from '../../data/respirationSvgTemplate';
 import { SIGNALING_TEMPLATE } from '../../data/signaling';
 import {
+  CloudProjectRecord,
+  getSupabaseClient,
+  saveCloudProject,
+} from '../../lib/supabase';
+import {
   Compartment,
   EditorTool,
   ExportTheme,
@@ -32,6 +39,7 @@ import {
 } from '../../types/pathway';
 import { parseImportedSvg } from '../../utils/exportImportedSvg';
 import { buildStandalonePathwaySvg } from '../../utils/exportPathwaySvg';
+import { CloudSyncModal } from '../CloudSyncModal';
 import { ExportModal } from '../ExportModal';
 import { VideoExportModal } from '../VideoExportModal';
 import { LinePresetAction } from './LinesFlyoutMenu';
@@ -177,13 +185,36 @@ const TEMPLATE_IDS = new Set([
   BLANK_PROJECT.id,
 ]);
 
+const AUTOSAVE_STORAGE_KEY = 'svglab_autosave_v1';
+
 export const PathwayEditor: React.FC = () => {
-  const [slides, setSlides] = useState<PathwayProject[]>(() => [
-    cloneProject(SIGNALING_TEMPLATE),
-  ]);
+  const [slides, setSlides] = useState<PathwayProject[]>(() => {
+    try {
+      const raw = localStorage.getItem(AUTOSAVE_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0 && parsed[0]?.nodes) {
+          return parsed;
+        }
+      }
+    } catch {
+      // Ignore invalid localStorage
+    }
+    return [cloneProject(SIGNALING_TEMPLATE)];
+  });
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [history, setHistory] = useState<PathwayProject[][]>([]);
   const [future, setFuture] = useState<PathwayProject[][]>([]);
+
+  // Cloud (Supabase) auth & active project state
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [isCloudOpen, setIsCloudOpen] = useState(false);
+  const [activeCloudProjectId, setActiveCloudProjectId] = useState<string | null>(
+    null
+  );
+  const [activeCloudProjectTitle, setActiveCloudProjectTitle] = useState('');
+  const [cloudSavingToast, setCloudSavingToast] = useState<string | null>(null);
+  const [galleryRefreshKey, setGalleryRefreshKey] = useState(0);
 
   const project = slides[activeSlideIndex] || slides[0];
 
@@ -253,6 +284,57 @@ export const PathwayEditor: React.FC = () => {
   useEffect(() => {
     if (currentStep > maxStep) setCurrentStep(maxStep);
   }, [currentStep, maxStep]);
+
+  // Automatic local persistence (debounced 700ms) so work is never lost on refresh
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      try {
+        localStorage.setItem(AUTOSAVE_STORAGE_KEY, JSON.stringify(slides));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }, 700);
+    return () => window.clearTimeout(t);
+  }, [slides]);
+
+  // Subscribe to Supabase Auth session (if configured)
+  useEffect(() => {
+    const client = getSupabaseClient();
+    if (!client) return;
+    client.auth.getSession().then(({ data }) => {
+      setCloudUser(data.session?.user ?? null);
+    });
+    const { data: listener } = client.auth.onAuthStateChange((_ev, session) => {
+      setCloudUser(session?.user ?? null);
+    });
+    return () => {
+      listener.subscription.unsubscribe();
+    };
+  }, [isCloudOpen]);
+
+  const handleQuickCloudSave = useCallback(async () => {
+    const client = getSupabaseClient();
+    if (!client || !cloudUser) {
+      setIsCloudOpen(true);
+      return;
+    }
+    try {
+      setCloudSavingToast('Guardando en la nube...');
+      const saved = await saveCloudProject(client, {
+        id: activeCloudProjectId,
+        userId: cloudUser.id,
+        title: activeCloudProjectTitle || slides[0]?.name || 'Proyecto SVGlab',
+        slides,
+      });
+      setActiveCloudProjectId(saved.id);
+      setActiveCloudProjectTitle(saved.title);
+      setCloudSavingToast('Guardado en la nube ✓');
+      window.setTimeout(() => setCloudSavingToast(null), 2200);
+    } catch {
+      setCloudSavingToast(null);
+      setIsCloudOpen(true);
+    }
+  }, [cloudUser, activeCloudProjectId, activeCloudProjectTitle, slides]);
 
   useEffect(() => {
     if (!isPlaying || playbackMode !== 'steps' || !autoAdvanceSteps) return;
@@ -667,6 +749,15 @@ export const PathwayEditor: React.FC = () => {
           target.tagName === 'SELECT');
       if (isInput) return;
 
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (cloudUser) {
+          handleQuickCloudSave();
+        } else {
+          setIsCloudOpen(true);
+        }
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
@@ -772,6 +863,8 @@ export const PathwayEditor: React.FC = () => {
     handleUndo,
     handleRedo,
     handleDeleteSvgLayer,
+    handleQuickCloudSave,
+    cloudUser,
     setSelection,
     playbackMode,
     maxStep,
@@ -967,6 +1060,23 @@ export const PathwayEditor: React.FC = () => {
 
         {/* Right: Clean File Actions */}
         <div className="header-right">
+          {cloudSavingToast && (
+            <span className="cloud-saving-pill">{cloudSavingToast}</span>
+          )}
+
+          <button
+            className={`chip-btn ${cloudUser ? 'cloud-chip-online' : ''}`}
+            onClick={() => setIsCloudOpen(true)}
+            title={
+              cloudUser
+                ? `Conectado a la nube (${cloudUser.email}) · Ctrl/Cmd+S para guardar`
+                : 'Iniciar sesión en Supabase para guardar y abrir proyectos desde cualquier PC'
+            }
+          >
+            <Cloud size={13} />
+            <span>{cloudUser ? 'Nube ✓' : 'Nube'}</span>
+          </button>
+
           <button
             className="chip-btn"
             onClick={() => setIsGalleryOpen(true)}
@@ -1165,6 +1275,7 @@ export const PathwayEditor: React.FC = () => {
       />
 
       <ShapeGalleryModal
+        key={galleryRefreshKey}
         isOpen={isGalleryOpen}
         onClose={() => setIsGalleryOpen(false)}
         selectedNode={
@@ -1180,6 +1291,33 @@ export const PathwayEditor: React.FC = () => {
         isOpen={isPdbOpen}
         onClose={() => setIsPdbOpen(false)}
         onInsertPdbNode={handleInsertNodePreset}
+      />
+
+      <CloudSyncModal
+        isOpen={isCloudOpen}
+        onClose={() => setIsCloudOpen(false)}
+        user={cloudUser}
+        slides={slides}
+        activeCloudProjectId={activeCloudProjectId}
+        activeCloudProjectTitle={activeCloudProjectTitle}
+        onLoadedCloudProject={(rec: CloudProjectRecord) => {
+          if (Array.isArray(rec.slides) && rec.slides.length > 0) {
+            setHistory((h) => [...h.slice(-29), cloneSlides(slides)]);
+            setFuture([]);
+            setSlides(rec.slides);
+            setActiveSlideIndex(0);
+            setSelection(null);
+            setCurrentStep(1);
+            setActiveCloudProjectId(rec.id);
+            setActiveCloudProjectTitle(rec.title);
+          }
+        }}
+        onSavedCloudProject={(rec: CloudProjectRecord) => {
+          setActiveCloudProjectId(rec.id);
+          setActiveCloudProjectTitle(rec.title);
+        }}
+        onUserChanged={setCloudUser}
+        onLibraryPulled={() => setGalleryRefreshKey((k) => k + 1)}
       />
 
       {/* Paste SVG Modal */}
