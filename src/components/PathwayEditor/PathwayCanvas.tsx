@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenterHorizontal,
+  ChevronDown,
+  Crosshair,
   Focus,
   Grid3X3,
+  Map as MapIcon,
   Maximize,
   Maximize2,
   PaintBucket,
@@ -52,8 +55,13 @@ import {
   getTextDecorationString,
   parseRichTextLine,
 } from '../../utils/textFormat';
+import { CanvasMinimap } from './CanvasMinimap';
 import { CanvasRulers } from './CanvasRulers';
 import { ImportedSvgLayerNode } from './ImportedSvgLayerNode';
+
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 4.0;
+const ZOOM_PRESETS = [10, 25, 50, 75, 100, 150, 200];
 
 export type SelectionTarget =
   | { type: 'node'; id: string }
@@ -154,7 +162,20 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
   const [stageSize, setStageSize] = useState({ w: 900, h: 650 });
   const [isDragOverFile, setIsDragOverFile] = useState(false);
   const [isSizePopoverOpen, setIsSizePopoverOpen] = useState(false);
+  const [isZoomPopoverOpen, setIsZoomPopoverOpen] = useState(false);
+  const [showMinimap, setShowMinimap] = useState(true);
+  const [zoomInputValue, setZoomInputValue] = useState('84');
+  const [isEditingZoomInput, setIsEditingZoomInput] = useState(false);
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
+
+  const viewRef = useRef({ zoom, pan, stageSize });
+  viewRef.current = { zoom, pan, stageSize };
+
+  useEffect(() => {
+    if (!isEditingZoomInput) {
+      setZoomInputValue(String(Math.round(zoom * 100)));
+    }
+  }, [zoom, isEditingZoomInput]);
 
   const [connectSourceId, setConnectSourceId] = useState<string | null>(null);
   const [cursorWorld, setCursorWorld] = useState<{ x: number; y: number } | null>(null);
@@ -249,6 +270,66 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
     }
   }, [isPlaying]);
 
+  const zoomAroundPoint = useCallback(
+    (targetZoom: number, screenX: number, screenY: number) => {
+      const { zoom: curZoom, pan: curPan } = viewRef.current;
+      const nextZoom = Math.max(
+        MIN_ZOOM,
+        Math.min(MAX_ZOOM, Number(targetZoom.toFixed(4)))
+      );
+      const worldX = (screenX - curPan.x) / curZoom;
+      const worldY = (screenY - curPan.y) / curZoom;
+      const nextPan = {
+        x: screenX - worldX * nextZoom,
+        y: screenY - worldY * nextZoom,
+      };
+      viewRef.current.zoom = nextZoom;
+      viewRef.current.pan = nextPan;
+      setZoom(nextZoom);
+      setPan(nextPan);
+    },
+    []
+  );
+
+  const zoomAroundCenter = useCallback(
+    (targetZoom: number) => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      const centerX = rect ? rect.width / 2 : viewRef.current.stageSize.w / 2;
+      const centerY = rect ? rect.height / 2 : viewRef.current.stageSize.h / 2;
+      zoomAroundPoint(targetZoom, centerX, centerY);
+    },
+    [zoomAroundPoint]
+  );
+
+  const stepZoom = useCallback(
+    (direction: 1 | -1) => {
+      const pct = Math.round(viewRef.current.zoom * 100);
+      let nextPct: number;
+      if (direction > 0) {
+        const step = pct < 25 ? 5 : pct < 200 ? 10 : 25;
+        nextPct = Math.min(400, Math.floor(pct / step) * step + step);
+      } else {
+        const step = pct <= 25 ? 5 : pct <= 200 ? 10 : 25;
+        nextPct = Math.max(10, Math.ceil(pct / step) * step - step);
+      }
+      zoomAroundCenter(nextPct / 100);
+    },
+    [zoomAroundCenter]
+  );
+
+  const panToWorldCenter = useCallback((worldX: number, worldY: number) => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    const curZoom = viewRef.current.zoom;
+    const w = rect ? rect.width : viewRef.current.stageSize.w;
+    const h = rect ? rect.height : viewRef.current.stageSize.h;
+    const nextPan = {
+      x: w / 2 - worldX * curZoom,
+      y: h / 2 - worldY * curZoom,
+    };
+    viewRef.current.pan = nextPan;
+    setPan(nextPan);
+  }, []);
+
   const fitToView = useCallback(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -257,9 +338,11 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
     const pad = 28;
     const scaleX = (rect.width - pad * 2) / project.canvasWidth;
     const scaleY = (rect.height - pad * 2) / project.canvasHeight;
-    const nextZoom = Math.max(0.35, Math.min(1.12, Math.min(scaleX, scaleY)));
+    const nextZoom = Math.max(MIN_ZOOM, Math.min(1.12, Math.min(scaleX, scaleY)));
     const offsetX = (rect.width - project.canvasWidth * nextZoom) / 2;
     const offsetY = (rect.height - project.canvasHeight * nextZoom) / 2;
+    viewRef.current.zoom = nextZoom;
+    viewRef.current.pan = { x: offsetX, y: offsetY };
     setZoom(nextZoom);
     setPan({ x: offsetX, y: offsetY });
   }, [project.canvasWidth, project.canvasHeight]);
@@ -277,14 +360,17 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
     const pad = 42;
     const scaleX = (rect.width - pad * 2) / Math.max(80, fr.width);
     const scaleY = (rect.height - pad * 2) / Math.max(80, fr.height);
-    const nextZoom = Math.max(0.5, Math.min(2.2, Math.min(scaleX, scaleY)));
+    const nextZoom = Math.max(0.25, Math.min(2.5, Math.min(scaleX, scaleY)));
     const centerX = fr.x + fr.width / 2;
     const centerY = fr.y + fr.height / 2;
-    setZoom(nextZoom);
-    setPan({
+    const nextPan = {
       x: rect.width / 2 - centerX * nextZoom,
       y: rect.height / 2 - centerY * nextZoom,
-    });
+    };
+    viewRef.current.zoom = nextZoom;
+    viewRef.current.pan = nextPan;
+    setZoom(nextZoom);
+    setPan(nextPan);
   }, [
     project.id,
     project.focusRegion?.x,
@@ -311,6 +397,178 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
     [project.nodes]
   );
 
+  const hasSelection = useMemo(
+    () => selectedNodeIds.length > 0 || selection !== null,
+    [selectedNodeIds.length, selection]
+  );
+
+  const centerOnSelection = useCallback(() => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    const stageW = rect ? rect.width : viewRef.current.stageSize.w;
+    const stageH = rect ? rect.height : viewRef.current.stageSize.h;
+    if (stageW < 80 || stageH < 80) return;
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    const expandBox = (x: number, y: number, w: number, h: number) => {
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x + w);
+      maxY = Math.max(maxY, y + h);
+    };
+
+    if (selectedNodeIds.length > 0) {
+      for (const nid of selectedNodeIds) {
+        const n = nodeMap.get(nid);
+        if (n) expandBox(n.x - n.width / 2, n.y - n.height / 2, n.width, n.height);
+      }
+    } else if (selection?.type === 'node') {
+      const n = nodeMap.get(selection.id);
+      if (n) expandBox(n.x - n.width / 2, n.y - n.height / 2, n.width, n.height);
+    } else if (selection?.type === 'edge') {
+      const edge = project.edges.find((e) => e.id === selection.id);
+      if (edge) {
+        const src = nodeMap.get(edge.sourceId);
+        const dst = nodeMap.get(edge.targetId);
+        if (src) expandBox(src.x - src.width / 2, src.y - src.height / 2, src.width, src.height);
+        if (dst) expandBox(dst.x - dst.width / 2, dst.y - dst.height / 2, dst.width, dst.height);
+      }
+    } else if (selection?.type === 'compartment') {
+      const c = project.compartments.find((item) => item.id === selection.id);
+      if (c) expandBox(c.x, c.y, c.width, c.height);
+    } else if (selection?.type === 'svg-layer' || selection?.type === 'svg-element') {
+      const layer = (project.svgLayers || []).find((l) => l.id === selection.layerId);
+      if (layer) expandBox(layer.x, layer.y, layer.width, layer.height);
+    }
+
+    if (!Number.isFinite(minX) || !Number.isFinite(minY)) return;
+
+    const boxW = Math.max(40, maxX - minX);
+    const boxH = Math.max(40, maxY - minY);
+    const cx = minX + boxW / 2;
+    const cy = minY + boxH / 2;
+
+    const curZoom = viewRef.current.zoom;
+    const pad = 90;
+    const fitScale = Math.min(
+      (stageW - pad * 2) / boxW,
+      (stageH - pad * 2) / boxH
+    );
+
+    // Preserve comfortable current zoom unless element overflows screen or zoom is very far out
+    let nextZoom = curZoom;
+    if (boxW * curZoom > stageW * 0.82 || boxH * curZoom > stageH * 0.82) {
+      nextZoom = Math.max(MIN_ZOOM, Math.min(2.0, fitScale));
+    } else if (curZoom < 0.55) {
+      nextZoom = Math.max(0.75, Math.min(1.5, fitScale));
+    }
+    nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(nextZoom.toFixed(4))));
+
+    const nextPan = {
+      x: stageW / 2 - cx * nextZoom,
+      y: stageH / 2 - cy * nextZoom,
+    };
+    viewRef.current.zoom = nextZoom;
+    viewRef.current.pan = nextPan;
+    setZoom(nextZoom);
+    setPan(nextPan);
+  }, [
+    selectedNodeIds,
+    selection,
+    nodeMap,
+    project.edges,
+    project.compartments,
+    project.svgLayers,
+  ]);
+
+  const commitManualZoom = useCallback(
+    (rawValue: string) => {
+      const cleaned = rawValue.replace(/[^\d.]/g, '');
+      const parsed = Number.parseFloat(cleaned);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        const clampedPct = Math.max(10, Math.min(400, Math.round(parsed)));
+        zoomAroundCenter(clampedPct / 100);
+        setZoomInputValue(String(clampedPct));
+      } else {
+        setZoomInputValue(String(Math.round(viewRef.current.zoom * 100)));
+      }
+      setIsEditingZoomInput(false);
+    },
+    [zoomAroundCenter]
+  );
+
+  // Native non-passive wheel listener for smooth, drift-free zoom (mouse wheel & trackpad pinch)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onNativeWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+
+      // Normalize deltaY across line-based mice, pixel wheels, and trackpad pinch
+      let delta = e.deltaY;
+      if (e.deltaMode === 1) delta *= 24;
+      else if (e.deltaMode === 2) delta *= 240;
+
+      const clampedDelta = Math.max(-120, Math.min(120, delta));
+      const sensitivity = e.ctrlKey || e.metaKey ? 0.0085 : 0.0022;
+      const factor = Math.exp(-clampedDelta * sensitivity);
+      const nextZoom = viewRef.current.zoom * factor;
+      zoomAroundPoint(nextZoom, mouseX, mouseY);
+    };
+    el.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onNativeWheel);
+  }, [zoomAroundPoint]);
+
+  // Viewport navigation shortcuts: Shift+1 (Fit All), Shift+2 (Center Selection), Cmd/Ctrl+0/+/-
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.code === 'Digit1') {
+          e.preventDefault();
+          fitToView();
+          return;
+        }
+        if (e.code === 'Digit2') {
+          e.preventDefault();
+          centerOnSelection();
+          return;
+        }
+      }
+
+      if (e.metaKey || e.ctrlKey) {
+        if (e.key === '0') {
+          e.preventDefault();
+          zoomAroundCenter(1);
+        } else if (e.key === '=' || e.key === '+') {
+          e.preventDefault();
+          stepZoom(1);
+        } else if (e.key === '-') {
+          e.preventDefault();
+          stepZoom(-1);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [fitToView, centerOnSelection, zoomAroundCenter, stepZoom]);
+
   const uniqueColors = useMemo(
     () =>
       Array.from(
@@ -331,24 +589,9 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
 
   const colorKey = (hex: string) => hex.replace(/[^a-zA-Z0-9]/g, '');
 
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const factor = e.deltaY < 0 ? 1.08 : 0.92;
-    const nextZoom = Math.max(0.3, Math.min(2.4, zoom * factor));
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
-    const worldX = (mouseX - pan.x) / zoom;
-    const worldY = (mouseY - pan.y) / zoom;
-    setZoom(nextZoom);
-    setPan({
-      x: mouseX - worldX * nextZoom,
-      y: mouseY - worldY * nextZoom,
-    });
-  };
-
   const handleCanvasPointerDown = (e: React.PointerEvent) => {
+    setIsSizePopoverOpen(false);
+    setIsZoomPopoverOpen(false);
     if (e.button !== 0) return;
     const world = clientToWorld(e.clientX, e.clientY);
 
@@ -920,7 +1163,6 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
       className={`canvas-stage ${isDark ? 'stage-dark' : 'stage-light'} ${
         isAddTool ? 'cursor-crosshair' : isConnectTool ? 'cursor-cell' : 'cursor-grab'
       }`}
-      onWheel={handleWheel}
       onPointerDown={handleCanvasPointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -3095,6 +3337,24 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
         />
       )}
 
+      {/* Interactive Minimap */}
+      {showMinimap && (
+        <CanvasMinimap
+          project={project}
+          stageSize={stageSize}
+          pan={pan}
+          zoom={zoom}
+          effectiveBg={effectiveBg}
+          selection={selection}
+          selectedNodeIds={selectedNodeIds}
+          hasSelection={hasSelection}
+          onPanToWorldCenter={panToWorldCenter}
+          onFitToView={fitToView}
+          onCenterSelection={centerOnSelection}
+          onClose={() => setShowMinimap(false)}
+        />
+      )}
+
       {/* BioRender-style Floating Bottom Canvas Bar */}
       <div
         className="biorender-bottom-bar"
@@ -3103,7 +3363,10 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
         <div className="bottom-size-wrap">
           <button
             className={`bottom-bar-btn ${isSizePopoverOpen ? 'active' : ''}`}
-            onClick={() => setIsSizePopoverOpen((v) => !v)}
+            onClick={() => {
+              setIsSizePopoverOpen((v) => !v);
+              setIsZoomPopoverOpen(false);
+            }}
             title="Cambiar tamaño del lienzo"
           >
             <Maximize size={13} />
@@ -3213,33 +3476,138 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
         <div className="bottom-zoom-group">
           <button
             className="bottom-icon-btn"
-            onClick={() => setZoom((z) => Math.max(0.3, Number((z - 0.1).toFixed(2))))}
-            title="Alejar"
+            onClick={() => stepZoom(-1)}
+            title="Alejar (Ctrl/Cmd -)"
           >
             <ZoomOut size={14} />
           </button>
           <input
             type="range"
             className="bottom-zoom-slider"
-            min={30}
-            max={240}
+            min={10}
+            max={400}
             step={5}
             value={Math.round(zoom * 100)}
-            onChange={(e) => setZoom(Number(e.target.value) / 100)}
-            title="Zoom del lienzo"
+            onChange={(e) => zoomAroundCenter(Number(e.target.value) / 100)}
+            title="Zoom del lienzo (10% - 400%)"
           />
           <button
             className="bottom-icon-btn"
-            onClick={() => setZoom((z) => Math.min(2.4, Number((z + 0.1).toFixed(2))))}
-            title="Acercar"
+            onClick={() => stepZoom(1)}
+            title="Acercar (Ctrl/Cmd +)"
           >
             <ZoomIn size={14} />
           </button>
-          <span className="zoom-readout">{Math.round(zoom * 100)}%</span>
+
+          <div className="zoom-picker-wrap">
+            <div className={`zoom-input-group ${isZoomPopoverOpen ? 'open' : ''}`}>
+              <input
+                type="text"
+                inputMode="numeric"
+                className="zoom-manual-input"
+                value={zoomInputValue}
+                aria-label="Porcentaje de zoom"
+                title="Escribe un porcentaje (10 - 400) y pulsa Enter"
+                onFocus={(e) => {
+                  setIsEditingZoomInput(true);
+                  e.currentTarget.select();
+                }}
+                onChange={(e) =>
+                  setZoomInputValue(e.target.value.replace(/[^\d]/g, '').slice(0, 3))
+                }
+                onBlur={() => commitManualZoom(zoomInputValue)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    commitManualZoom(zoomInputValue);
+                    e.currentTarget.blur();
+                  } else if (e.key === 'Escape') {
+                    setZoomInputValue(String(Math.round(zoom * 100)));
+                    setIsEditingZoomInput(false);
+                    e.currentTarget.blur();
+                  }
+                }}
+              />
+              <span className="zoom-pct-sign">%</span>
+              <button
+                type="button"
+                className="zoom-preset-trigger"
+                onClick={() => {
+                  setIsZoomPopoverOpen((v) => !v);
+                  setIsSizePopoverOpen(false);
+                }}
+                title="Niveles de zoom preestablecidos"
+              >
+                <ChevronDown size={12} />
+              </button>
+            </div>
+
+            {isZoomPopoverOpen && (
+              <div className="zoom-presets-popover">
+                <div className="zoom-pop-head">Zoom rápido</div>
+                <div className="zoom-presets-grid">
+                  {ZOOM_PRESETS.map((pct) => {
+                    const isCurrent = Math.round(zoom * 100) === pct;
+                    return (
+                      <button
+                        key={pct}
+                        type="button"
+                        className={`zoom-preset-item ${isCurrent ? 'active' : ''}`}
+                        onClick={() => {
+                          zoomAroundCenter(pct / 100);
+                          setIsZoomPopoverOpen(false);
+                        }}
+                      >
+                        {pct}%
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="zoom-pop-divider" />
+                <button
+                  type="button"
+                  className="zoom-pop-action"
+                  onClick={() => {
+                    fitToView();
+                    setIsZoomPopoverOpen(false);
+                  }}
+                >
+                  <Maximize2 size={12} />
+                  <span>Ajustar todo</span>
+                  <kbd>⇧1</kbd>
+                </button>
+                <button
+                  type="button"
+                  className="zoom-pop-action"
+                  disabled={!hasSelection}
+                  onClick={() => {
+                    centerOnSelection();
+                    setIsZoomPopoverOpen(false);
+                  }}
+                >
+                  <Crosshair size={12} />
+                  <span>Centrar selección</span>
+                  <kbd>⇧2</kbd>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <button
+            className="bottom-icon-btn"
+            onClick={centerOnSelection}
+            disabled={!hasSelection}
+            title={
+              hasSelection
+                ? 'Centrar en el elemento seleccionado (Shift+2)'
+                : 'Selecciona un elemento para centrar la vista'
+            }
+          >
+            <Crosshair size={14} />
+          </button>
           <button
             className="bottom-icon-btn"
             onClick={fitToView}
-            title="Ajustar figura a la pantalla"
+            title="Ajustar figura a la pantalla (Shift+1)"
           >
             <Maximize2 size={13} />
           </button>
@@ -3248,6 +3616,13 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
         <div className="bottom-bar-sep" />
 
         <div className="bottom-toggles-group">
+          <button
+            className={`bottom-icon-btn ${showMinimap ? 'active' : ''}`}
+            onClick={() => setShowMinimap((v) => !v)}
+            title={showMinimap ? 'Ocultar Minimapa' : 'Mostrar Minimapa'}
+          >
+            <MapIcon size={14} />
+          </button>
           {onToggleGuides && (
             <button
               className={`bottom-icon-btn ${showGuides ? 'active' : ''}`}

@@ -4081,3 +4081,244 @@ button {
   padding: 1px 6px;
   border-radius: 999px;
 }
+
+/* ==================== MANUAL ZOOM INPUT, PRESETS & MINIMAP ==================== */
+.bottom-icon-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.bottom-icon-btn:disabled:hover {
+  background: transparent;
+  color: #475569;
+}
+
+.zoom-picker-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.zoom-input-group {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  padding-left: 4px;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.zoom-input-group:focus-within,
+.zoom-input-group.open {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+}
+
+.zoom-manual-input {
+  width: 34px;
+  border: none;
+  outline: none;
+  background: transparent;
+  text-align: right;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: 'JetBrains Mono', monospace;
+  color: #1e293b;
+  padding: 0 1px 0 2px;
+}
+
+.zoom-pct-sign {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #64748b;
+  margin-right: 2px;
+  user-select: none;
+}
+
+.zoom-preset-trigger {
+  height: 100%;
+  width: 20px;
+  border: none;
+  border-left: 1px solid #e2e8f0;
+  border-radius: 0 6px 6px 0;
+  background: #f8fafc;
+  color: #475569;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.zoom-preset-trigger:hover {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.zoom-presets-popover {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 196px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  z-index: 70;
+}
+
+.zoom-pop-head {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #64748b;
+  padding: 0 2px;
+}
+
+.zoom-presets-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.zoom-preset-item {
+  padding: 5px 4px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: 'JetBrains Mono', monospace;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.zoom-preset-item:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1e3a8a;
+}
+
+.zoom-preset-item.active {
+  background: #1e3a8a;
+  border-color: #1e3a8a;
+  color: #ffffff;
+}
+
+.zoom-pop-divider {
+  height: 1px;
+  background: #e2e8f0;
+  margin: 2px 0;
+}
+
+.zoom-pop-action {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 7px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+
+.zoom-pop-action:hover:not(:disabled) {
+  background: #eff6ff;
+  color: #1e3a8a;
+}
+
+.zoom-pop-action:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.zoom-pop-action kbd {
+  margin-left: auto;
+  font-size: 10px;
+  font-family: 'JetBrains Mono', monospace;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #64748b;
+}
+
+.canvas-minimap-card {
+  position: absolute;
+  right: 14px;
+  bottom: 66px;
+  z-index: 28;
+  padding: 6px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  user-select: none;
+}
+
+.minimap-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.minimap-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #475569;
+}
+
+.minimap-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.minimap-mini-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.minimap-mini-btn:hover {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.minimap-svg {
+  display: block;
+  border-radius: 6px;
+  background: #e2e8f0;
+  border: 1px solid #cbd5e1;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.minimap-viewport-rect {
+  fill: rgba(37, 99, 235, 0.14);
+  stroke: #1d4ed8;
+  pointer-events: none;
+}
