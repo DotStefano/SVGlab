@@ -19,6 +19,8 @@ import {
   Bold,
   BookOpen,
   Copy,
+  Eye,
+  EyeOff,
   FileCode2,
   FlipHorizontal2,
   FlipVertical2,
@@ -78,6 +80,14 @@ import {
   VECTOR_INTERACTIONS,
   VECTOR_TRAJECTORIES,
 } from '../../utils/geometry';
+import {
+  deleteSvgElement,
+  extractSvgPaletteColors,
+  getSvgElementStyle,
+  replaceSvgColor,
+  SvgElementEditableStyle,
+  updateSvgElementStyle,
+} from '../../utils/exportImportedSvg';
 import { isMembraneShape } from '../../utils/shapes';
 import { SelectionTarget } from './PathwayCanvas';
 import { PowerPointFillEditor } from './PowerPointFillEditor';
@@ -100,6 +110,7 @@ interface PathwayInspectorProps {
   onArrangeNode: (id: string, action: ArrangeAction) => void;
   onFocusSelection: () => void;
   onClearFocus: () => void;
+  onConvertSvgNodeToLayer?: (node: PathwayNode) => void;
   onChangeProject: (
     updater: (prev: PathwayProject) => PathwayProject,
     recordHistory?: boolean
@@ -201,10 +212,12 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
   onArrangeNode,
   onFocusSelection,
   onClearFocus,
+  onConvertSvgNodeToLayer,
   onChangeProject,
 }) => {
   const [nodeTab, setNodeTab] = useState<NodeTab>('shape');
   const [overviewTab, setOverviewTab] = useState<OverviewTab>('canvas');
+  const [svgElementTab, setSvgElementTab] = useState<'style' | 'anim'>('style');
   const labelTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const selectedNode =
@@ -382,12 +395,82 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
     onSelect(null);
   };
 
+  const duplicateSvgLayer = (layer: ImportedSvgLayer) => {
+    const copy: ImportedSvgLayer = {
+      ...layer,
+      id: `svg-layer-${Date.now()}`,
+      name: `${layer.name} (copia)`,
+      x: layer.x + 28,
+      y: layer.y + 28,
+      configs: { ...layer.configs },
+      elements: layer.elements.map((e) => ({ ...e })),
+    };
+    onChangeProject(
+      (prev) => ({ ...prev, svgLayers: [...(prev.svgLayers || []), copy] }),
+      true
+    );
+    onSelect({ type: 'svg-layer', layerId: copy.id });
+  };
+
+  const applySvgElementStylePatch = (
+    layer: ImportedSvgLayer,
+    uid: string,
+    patch: Partial<SvgElementEditableStyle>,
+    record = true
+  ) => {
+    const updated = updateSvgElementStyle(layer.sanitizedSvg, uid, patch);
+    updateSvgLayer(
+      layer.id,
+      {
+        sanitizedSvg: updated.sanitizedSvg,
+        elements: updated.elements.length > 0 ? updated.elements : layer.elements,
+      },
+      record
+    );
+  };
+
+  const handleDeleteSvgElement = (layer: ImportedSvgLayer, uid: string) => {
+    const updated = deleteSvgElement(layer.sanitizedSvg, uid);
+    const nextConfigs = { ...layer.configs };
+    delete nextConfigs[uid];
+    updateSvgLayer(
+      layer.id,
+      {
+        sanitizedSvg: updated.sanitizedSvg,
+        elements: updated.elements,
+        configs: nextConfigs,
+      },
+      true
+    );
+    onSelect({ type: 'svg-layer', layerId: layer.id });
+  };
+
+  const handleRecolorSvgLayer = (
+    layer: ImportedSvgLayer,
+    oldHex: string,
+    newHex: string
+  ) => {
+    const updated = replaceSvgColor(layer.sanitizedSvg, oldHex, newHex);
+    updateSvgLayer(
+      layer.id,
+      {
+        sanitizedSvg: updated.sanitizedSvg,
+        elements: updated.elements.length > 0 ? updated.elements : layer.elements,
+      },
+      false
+    );
+  };
+
   // ==================== 1. SVG ELEMENT INSPECTOR ====================
   if (selection?.type === 'svg-element' && selectedSvgLayer && selectedSvgElement) {
     const cfg: SvgElementAnimConfig = {
       ...DEFAULT_SVG_ANIM_CONFIG,
       ...(selectedSvgLayer.configs[selectedSvgElement.uid] || {}),
     };
+    const elStyle = getSvgElementStyle(
+      selectedSvgLayer.sanitizedSvg,
+      selectedSvgElement.uid
+    );
 
     return (
       <aside className="inspector-panel">
@@ -396,17 +479,45 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
             <Wand2 size={15} className="accent-icon" />
             <span className="truncate">{selectedSvgElement.displayName}</span>
           </div>
-          {cfg.effect !== 'none' && (
+          <div className="inspector-header-actions">
             <button
               className="icon-btn"
               onClick={() =>
-                clearSvgElementConfig(selectedSvgLayer.id, selectedSvgElement.uid)
+                applySvgElementStylePatch(selectedSvgLayer, selectedSvgElement.uid, {
+                  hidden: !elStyle.hidden,
+                })
               }
-              title="Quitar animación"
+              title={elStyle.hidden ? 'Mostrar elemento' : 'Ocultar elemento'}
             >
-              <RotateCcw size={14} />
+              {elStyle.hidden ? <EyeOff size={14} /> : <Eye size={14} />}
             </button>
-          )}
+            <button
+              className="icon-btn danger"
+              onClick={() =>
+                handleDeleteSvgElement(selectedSvgLayer, selectedSvgElement.uid)
+              }
+              title="Eliminar este trazo del SVG"
+            >
+              <Trash2 size={14} />
+            </button>
+          </div>
+        </div>
+
+        <div className="inspector-tabs two-tabs">
+          <button
+            className={svgElementTab === 'style' ? 'active' : ''}
+            onClick={() => setSvgElementTab('style')}
+          >
+            <Palette size={13} />
+            <span>Estilo</span>
+          </button>
+          <button
+            className={svgElementTab === 'anim' ? 'active' : ''}
+            onClick={() => setSvgElementTab('anim')}
+          >
+            <Sparkles size={13} />
+            <span>Animar</span>
+          </button>
         </div>
 
         <div className="inspector-body">
@@ -418,146 +529,76 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
                 onSelect({ type: 'svg-layer', layerId: selectedSvgLayer.id })
               }
             >
-              Capa: {selectedSvgLayer.name}
+              ← Capa: {selectedSvgLayer.name}
             </button>
           </div>
 
-          <div className="effect-grid">
-            {SVG_EFFECTS.map((eff) => {
-              const disabled = Boolean(
-                eff.pathOnly && !selectedSvgElement.isPathLike
-              );
-              return (
-                <button
-                  key={eff.id}
-                  disabled={disabled}
-                  className={`effect-card ${cfg.effect === eff.id ? 'active' : ''}`}
-                  onClick={() =>
-                    updateSvgElementConfig(
-                      selectedSvgLayer.id,
-                      selectedSvgElement.uid,
-                      { effect: eff.id }
-                    )
-                  }
-                >
-                  <strong>{eff.label}</strong>
-                  <span>{eff.desc}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {cfg.effect !== 'none' && (
+          {svgElementTab === 'style' ? (
             <>
-              <div className="field-row-2">
+              {selectedSvgElement.tag === 'text' && (
                 <div className="field-group">
-                  <label>Duración ({cfg.duration.toFixed(1)}s)</label>
+                  <label>Texto del elemento</label>
                   <input
-                    type="range"
-                    min={0.4}
-                    max={10}
-                    step={0.1}
-                    value={cfg.duration}
+                    type="text"
+                    value={elStyle.textContent}
                     onChange={(e) =>
-                      updateSvgElementConfig(
-                        selectedSvgLayer.id,
+                      applySvgElementStylePatch(
+                        selectedSvgLayer,
                         selectedSvgElement.uid,
-                        { duration: Number(e.target.value) }
+                        { textContent: e.target.value },
+                        false
                       )
                     }
                   />
-                </div>
-                <div className="field-group">
-                  <label>Retardo ({cfg.delay.toFixed(1)}s)</label>
-                  <input
-                    type="range"
-                    min={0}
-                    max={6}
-                    step={0.1}
-                    value={cfg.delay}
-                    onChange={(e) =>
-                      updateSvgElementConfig(
-                        selectedSvgLayer.id,
-                        selectedSvgElement.uid,
-                        { delay: Number(e.target.value) }
-                      )
-                    }
-                  />
-                </div>
-              </div>
-
-              {(cfg.effect === 'particles' ||
-                cfg.effect === 'dash-flow' ||
-                cfg.effect === 'draw' ||
-                cfg.effect === 'spin') && (
-                <label className="checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={cfg.reverse}
-                    onChange={(e) =>
-                      updateSvgElementConfig(
-                        selectedSvgLayer.id,
-                        selectedSvgElement.uid,
-                        { reverse: e.target.checked }
-                      )
-                    }
-                  />
-                  <span>Invertir sentido</span>
-                </label>
-              )}
-
-              {cfg.effect === 'particles' && (
-                <div className="field-row-2">
-                  <div className="field-group">
-                    <label>Marcadores ({cfg.particleCount})</label>
-                    <input
-                      type="range"
-                      min={1}
-                      max={10}
-                      value={cfg.particleCount}
-                      onChange={(e) =>
-                        updateSvgElementConfig(
-                          selectedSvgLayer.id,
-                          selectedSvgElement.uid,
-                          { particleCount: Number(e.target.value) }
-                        )
-                      }
-                    />
-                  </div>
-                  <div className="field-group">
-                    <label>Radio ({cfg.particleSize}px)</label>
-                    <input
-                      type="range"
-                      min={2}
-                      max={8}
-                      step={0.5}
-                      value={cfg.particleSize}
-                      onChange={(e) =>
-                        updateSvgElementConfig(
-                          selectedSvgLayer.id,
-                          selectedSvgElement.uid,
-                          { particleSize: Number(e.target.value) }
-                        )
-                      }
-                    />
-                  </div>
                 </div>
               )}
 
-              {(cfg.effect === 'particles' || cfg.effect === 'glow') && (
-                <div className="field-group">
-                  <label>Color del efecto</label>
+              {/* Fill color */}
+              <div className="format-section">
+                <div className="format-section-head">
+                  <span className="format-section-title">Relleno (Fill)</span>
+                  <div className="segmented-control mini-toggle-seg">
+                    <button
+                      type="button"
+                      className={elStyle.fill !== 'none' ? 'active' : ''}
+                      onClick={() =>
+                        applySvgElementStylePatch(
+                          selectedSvgLayer,
+                          selectedSvgElement.uid,
+                          { fill: elStyle.fill === 'none' ? '#3c84a8' : elStyle.fill }
+                        )
+                      }
+                    >
+                      Color
+                    </button>
+                    <button
+                      type="button"
+                      className={elStyle.fill === 'none' ? 'active' : ''}
+                      onClick={() =>
+                        applySvgElementStylePatch(
+                          selectedSvgLayer,
+                          selectedSvgElement.uid,
+                          { fill: 'none' }
+                        )
+                      }
+                    >
+                      Sin relleno
+                    </button>
+                  </div>
+                </div>
+
+                {elStyle.fill !== 'none' && (
                   <div className="swatch-row">
-                    {ACADEMIC_EDGE_SWATCHES.map((c) => (
+                    {ACADEMIC_NODE_SWATCHES.map((c) => (
                       <button
                         key={c}
-                        className={`swatch ${cfg.color === c ? 'active' : ''}`}
+                        className={`swatch ${elStyle.fill === c ? 'active' : ''}`}
                         style={{ backgroundColor: c }}
                         onClick={() =>
-                          updateSvgElementConfig(
-                            selectedSvgLayer.id,
+                          applySvgElementStylePatch(
+                            selectedSvgLayer,
                             selectedSvgElement.uid,
-                            { color: c }
+                            { fill: c }
                           )
                         }
                       />
@@ -565,17 +606,302 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
                     <input
                       type="color"
                       className="color-input-mini"
-                      value={cfg.color}
+                      value={elStyle.fill}
                       onChange={(e) =>
-                        updateSvgElementConfig(
-                          selectedSvgLayer.id,
+                        applySvgElementStylePatch(
+                          selectedSvgLayer,
                           selectedSvgElement.uid,
-                          { color: e.target.value }
+                          { fill: e.target.value },
+                          false
                         )
                       }
                     />
                   </div>
+                )}
+              </div>
+
+              {/* Stroke color & width */}
+              <div className="format-section">
+                <div className="format-section-head">
+                  <span className="format-section-title">Borde / Trazo (Stroke)</span>
+                  <div className="segmented-control mini-toggle-seg">
+                    <button
+                      type="button"
+                      className={elStyle.stroke !== 'none' ? 'active' : ''}
+                      onClick={() =>
+                        applySvgElementStylePatch(
+                          selectedSvgLayer,
+                          selectedSvgElement.uid,
+                          {
+                            stroke:
+                              elStyle.stroke === 'none' ? '#1e293b' : elStyle.stroke,
+                          }
+                        )
+                      }
+                    >
+                      Con borde
+                    </button>
+                    <button
+                      type="button"
+                      className={elStyle.stroke === 'none' ? 'active' : ''}
+                      onClick={() =>
+                        applySvgElementStylePatch(
+                          selectedSvgLayer,
+                          selectedSvgElement.uid,
+                          { stroke: 'none' }
+                        )
+                      }
+                    >
+                      Sin borde
+                    </button>
+                  </div>
                 </div>
+
+                {elStyle.stroke !== 'none' && (
+                  <>
+                    <div className="swatch-row">
+                      {ACADEMIC_EDGE_SWATCHES.map((c) => (
+                        <button
+                          key={c}
+                          className={`swatch ${elStyle.stroke === c ? 'active' : ''}`}
+                          style={{ backgroundColor: c }}
+                          onClick={() =>
+                            applySvgElementStylePatch(
+                              selectedSvgLayer,
+                              selectedSvgElement.uid,
+                              { stroke: c }
+                            )
+                          }
+                        />
+                      ))}
+                      <input
+                        type="color"
+                        className="color-input-mini"
+                        value={elStyle.stroke}
+                        onChange={(e) =>
+                          applySvgElementStylePatch(
+                            selectedSvgLayer,
+                            selectedSvgElement.uid,
+                            { stroke: e.target.value },
+                            false
+                          )
+                        }
+                      />
+                    </div>
+                    <div className="field-group">
+                      <label>Grosor del trazo ({elStyle.strokeWidth.toFixed(1)}px)</label>
+                      <input
+                        type="range"
+                        min={0.5}
+                        max={12}
+                        step={0.5}
+                        value={elStyle.strokeWidth}
+                        onChange={(e) =>
+                          applySvgElementStylePatch(
+                            selectedSvgLayer,
+                            selectedSvgElement.uid,
+                            { strokeWidth: Number(e.target.value) },
+                            false
+                          )
+                        }
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Opacity */}
+              <div className="field-group">
+                <label>Opacidad ({Math.round(elStyle.opacity * 100)}%)</label>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={Math.round(elStyle.opacity * 100)}
+                  onChange={(e) =>
+                    applySvgElementStylePatch(
+                      selectedSvgLayer,
+                      selectedSvgElement.uid,
+                      { opacity: Number(e.target.value) / 100 },
+                      false
+                    )
+                  }
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              {cfg.effect !== 'none' && (
+                <div className="format-section-head">
+                  <span className="small-muted">Animación activa</span>
+                  <button
+                    className="link-mini-btn"
+                    onClick={() =>
+                      clearSvgElementConfig(selectedSvgLayer.id, selectedSvgElement.uid)
+                    }
+                  >
+                    Quitar animación
+                  </button>
+                </div>
+              )}
+
+              <div className="effect-grid">
+                {SVG_EFFECTS.map((eff) => {
+                  const disabled = Boolean(
+                    eff.pathOnly && !selectedSvgElement.isPathLike
+                  );
+                  return (
+                    <button
+                      key={eff.id}
+                      disabled={disabled}
+                      className={`effect-card ${cfg.effect === eff.id ? 'active' : ''}`}
+                      onClick={() =>
+                        updateSvgElementConfig(
+                          selectedSvgLayer.id,
+                          selectedSvgElement.uid,
+                          { effect: eff.id }
+                        )
+                      }
+                    >
+                      <strong>{eff.label}</strong>
+                      <span>{eff.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {cfg.effect !== 'none' && (
+                <>
+                  <div className="field-row-2">
+                    <div className="field-group">
+                      <label>Duración ({cfg.duration.toFixed(1)}s)</label>
+                      <input
+                        type="range"
+                        min={0.4}
+                        max={10}
+                        step={0.1}
+                        value={cfg.duration}
+                        onChange={(e) =>
+                          updateSvgElementConfig(
+                            selectedSvgLayer.id,
+                            selectedSvgElement.uid,
+                            { duration: Number(e.target.value) }
+                          )
+                        }
+                      />
+                    </div>
+                    <div className="field-group">
+                      <label>Retardo ({cfg.delay.toFixed(1)}s)</label>
+                      <input
+                        type="range"
+                        min={0}
+                        max={6}
+                        step={0.1}
+                        value={cfg.delay}
+                        onChange={(e) =>
+                          updateSvgElementConfig(
+                            selectedSvgLayer.id,
+                            selectedSvgElement.uid,
+                            { delay: Number(e.target.value) }
+                          )
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  {(cfg.effect === 'particles' ||
+                    cfg.effect === 'dash-flow' ||
+                    cfg.effect === 'draw' ||
+                    cfg.effect === 'spin') && (
+                    <label className="checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={cfg.reverse}
+                        onChange={(e) =>
+                          updateSvgElementConfig(
+                            selectedSvgLayer.id,
+                            selectedSvgElement.uid,
+                            { reverse: e.target.checked }
+                          )
+                        }
+                      />
+                      <span>Invertir sentido</span>
+                    </label>
+                  )}
+
+                  {cfg.effect === 'particles' && (
+                    <div className="field-row-2">
+                      <div className="field-group">
+                        <label>Marcadores ({cfg.particleCount})</label>
+                        <input
+                          type="range"
+                          min={1}
+                          max={10}
+                          value={cfg.particleCount}
+                          onChange={(e) =>
+                            updateSvgElementConfig(
+                              selectedSvgLayer.id,
+                              selectedSvgElement.uid,
+                              { particleCount: Number(e.target.value) }
+                            )
+                          }
+                        />
+                      </div>
+                      <div className="field-group">
+                        <label>Radio ({cfg.particleSize}px)</label>
+                        <input
+                          type="range"
+                          min={2}
+                          max={8}
+                          step={0.5}
+                          value={cfg.particleSize}
+                          onChange={(e) =>
+                            updateSvgElementConfig(
+                              selectedSvgLayer.id,
+                              selectedSvgElement.uid,
+                              { particleSize: Number(e.target.value) }
+                            )
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {(cfg.effect === 'particles' || cfg.effect === 'glow') && (
+                    <div className="field-group">
+                      <label>Color del efecto</label>
+                      <div className="swatch-row">
+                        {ACADEMIC_EDGE_SWATCHES.map((c) => (
+                          <button
+                            key={c}
+                            className={`swatch ${cfg.color === c ? 'active' : ''}`}
+                            style={{ backgroundColor: c }}
+                            onClick={() =>
+                              updateSvgElementConfig(
+                                selectedSvgLayer.id,
+                                selectedSvgElement.uid,
+                                { color: c }
+                              )
+                            }
+                          />
+                        ))}
+                        <input
+                          type="color"
+                          className="color-input-mini"
+                          value={cfg.color}
+                          onChange={(e) =>
+                            updateSvgElementConfig(
+                              selectedSvgLayer.id,
+                              selectedSvgElement.uid,
+                              { color: e.target.value }
+                            )
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </>
           )}
@@ -589,15 +915,24 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
     const animCount = Object.values(selectedSvgLayer.configs).filter(
       (c) => c && c.effect !== 'none'
     ).length;
+    const detectedColors = extractSvgPaletteColors(selectedSvgLayer.sanitizedSvg);
+    const curRot = selectedSvgLayer.rotation || 0;
 
     return (
       <aside className="inspector-panel">
         <div className="inspector-header">
           <div className="inspector-title">
             <FileCode2 size={15} className="accent-icon" />
-            <span>Capa SVG</span>
+            <span className="truncate">SVG · {selectedSvgLayer.name}</span>
           </div>
           <div className="inspector-header-actions">
+            <button
+              className="icon-btn"
+              onClick={() => duplicateSvgLayer(selectedSvgLayer)}
+              title="Duplicar capa SVG"
+            >
+              <Copy size={14} />
+            </button>
             <button
               className="icon-btn"
               onClick={() =>
@@ -626,17 +961,169 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
               type="text"
               value={selectedSvgLayer.name}
               onChange={(e) =>
-                updateSvgLayer(selectedSvgLayer.id, { name: e.target.value })
+                updateSvgLayer(selectedSvgLayer.id, { name: e.target.value }, false)
               }
             />
           </div>
 
+          {/* Detected Palette Recoloring (Canva / BioRender style) */}
+          <div className="format-section">
+            <div className="format-section-head">
+              <span className="format-section-title">
+                Colores del SVG ({detectedColors.length})
+              </span>
+              <span className="small-muted">Clic para recolorar</span>
+            </div>
+            {detectedColors.length > 0 ? (
+              <div className="svg-palette-grid">
+                {detectedColors.map((hex) => (
+                  <label
+                    key={hex}
+                    className="svg-palette-chip"
+                    title={`Cambiar color ${hex} en todo el SVG`}
+                  >
+                    <input
+                      type="color"
+                      value={hex}
+                      onChange={(e) =>
+                        handleRecolorSvgLayer(selectedSvgLayer, hex, e.target.value)
+                      }
+                    />
+                    <span
+                      className="svg-palette-dot"
+                      style={{ backgroundColor: hex }}
+                    />
+                    <code>{hex}</code>
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <p className="small-muted" style={{ margin: 0 }}>
+                Haz clic sobre un trazo individual del SVG para asignarle color.
+              </p>
+            )}
+          </div>
+
+          {/* Transform: Size, Rotation & Mirror */}
+          <div className="format-section">
+            <div className="format-section-title">Tamaño y Transformación</div>
+            <div className="field-row-2">
+              <div className="field-group">
+                <label>Ancho (px)</label>
+                <input
+                  type="number"
+                  min={24}
+                  value={selectedSvgLayer.width}
+                  onChange={(e) =>
+                    updateSvgLayer(selectedSvgLayer.id, {
+                      width: Math.max(24, Number(e.target.value) || 120),
+                    })
+                  }
+                />
+              </div>
+              <div className="field-group">
+                <label>Alto (px)</label>
+                <input
+                  type="number"
+                  min={24}
+                  value={selectedSvgLayer.height}
+                  onChange={(e) =>
+                    updateSvgLayer(selectedSvgLayer.id, {
+                      height: Math.max(24, Number(e.target.value) || 120),
+                    })
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="field-group">
+              <div className="format-section-head">
+                <label>Rotación ({curRot}°)</label>
+                {curRot !== 0 && (
+                  <button
+                    className="link-mini-btn"
+                    onClick={() => updateSvgLayer(selectedSvgLayer.id, { rotation: 0 })}
+                  >
+                    0°
+                  </button>
+                )}
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={360}
+                step={5}
+                value={curRot}
+                onChange={(e) =>
+                  updateSvgLayer(
+                    selectedSvgLayer.id,
+                    { rotation: Number(e.target.value) },
+                    false
+                  )
+                }
+              />
+            </div>
+
+            <div className="action-icon-bar">
+              <button
+                className="mini-action-btn"
+                onClick={() =>
+                  updateSvgLayer(selectedSvgLayer.id, {
+                    rotation: (curRot + 270) % 360,
+                  })
+                }
+                title="Rotar -90°"
+              >
+                <RotateCcw size={12} />
+                <span>-90°</span>
+              </button>
+              <button
+                className="mini-action-btn"
+                onClick={() =>
+                  updateSvgLayer(selectedSvgLayer.id, {
+                    rotation: (curRot + 90) % 360,
+                  })
+                }
+                title="Rotar +90°"
+              >
+                <RotateCw size={12} />
+                <span>+90°</span>
+              </button>
+              <button
+                className={`mini-action-btn ${selectedSvgLayer.flipX ? 'active' : ''}`}
+                onClick={() =>
+                  updateSvgLayer(selectedSvgLayer.id, {
+                    flipX: !selectedSvgLayer.flipX,
+                  })
+                }
+                title="Voltear horizontalmente"
+              >
+                <FlipHorizontal2 size={12} />
+                <span>Esp. H</span>
+              </button>
+              <button
+                className={`mini-action-btn ${selectedSvgLayer.flipY ? 'active' : ''}`}
+                onClick={() =>
+                  updateSvgLayer(selectedSvgLayer.id, {
+                    flipY: !selectedSvgLayer.flipY,
+                  })
+                }
+                title="Voltear verticalmente"
+              >
+                <FlipVertical2 size={12} />
+                <span>Esp. V</span>
+              </button>
+            </div>
+          </div>
+
           <div className="field-group">
-            <label>Transparencia ({Math.round((1 - selectedSvgLayer.opacity) * 100)}%)</label>
+            <label>
+              Transparencia ({Math.round((1 - selectedSvgLayer.opacity) * 100)}%)
+            </label>
             <input
               type="range"
               min={0}
-              max={85}
+              max={90}
               step={5}
               value={Math.round((1 - selectedSvgLayer.opacity) * 100)}
               onChange={(e) =>
@@ -649,31 +1136,9 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
             />
           </div>
 
-          <div className="field-row-2">
-            <div className="field-group">
-              <label>Ancho (px)</label>
-              <input
-                type="number"
-                value={selectedSvgLayer.width}
-                onChange={(e) =>
-                  updateSvgLayer(selectedSvgLayer.id, {
-                    width: Math.max(80, Number(e.target.value) || 400),
-                  })
-                }
-              />
-            </div>
-            <div className="field-group">
-              <label>Alto (px)</label>
-              <input
-                type="number"
-                value={selectedSvgLayer.height}
-                onChange={(e) =>
-                  updateSvgLayer(selectedSvgLayer.id, {
-                    height: Math.max(60, Number(e.target.value) || 300),
-                  })
-                }
-              />
-            </div>
+          <div className="svg-edit-tip">
+            Haz clic sobre cualquier parte interna del SVG en el lienzo para cambiar su
+            color, borde, ocultarla o animarla individualmente.
           </div>
 
           <div className="stats-grid">
@@ -844,6 +1309,22 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
         </div>
 
         <div className="inspector-body">
+          {selectedNode.shape === 'custom-image' &&
+            selectedNode.customGraphic?.startsWith('data:image/svg+xml') &&
+            onConvertSvgNodeToLayer && (
+              <div className="svg-convert-banner">
+                <span>Este icono es un SVG vectorial.</span>
+                <button
+                  type="button"
+                  className="chip-btn primary-chip"
+                  onClick={() => onConvertSvgNodeToLayer(selectedNode)}
+                >
+                  <Wand2 size={12} />
+                  <span>Convertir a SVG editable</span>
+                </button>
+              </div>
+            )}
+
           {/* TAB 1: FORMA Y TEXTO */}
           {nodeTab === 'shape' && (
             <>

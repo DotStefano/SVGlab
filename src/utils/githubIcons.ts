@@ -186,6 +186,22 @@ export async function fetchGithubIconsCatalog(
 }
 
 /**
+ * Fetches raw SVG markup from a remote GitHub raw URL so it can be imported as a
+ * fully editable SVG layer (recolorable paths, strokes, opacity, and animations).
+ */
+export async function fetchIconAsSvgText(url: string): Promise<string | null> {
+  try {
+    const resp = await fetch(url);
+    if (!resp.ok) return null;
+    const text = await resp.text();
+    if (!text.includes('<svg')) return null;
+    return text;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Fetches a remote icon image/SVG and converts it to a self-contained data URL
  * so exported .svg, video, and .pptx files work 100% offline.
  */

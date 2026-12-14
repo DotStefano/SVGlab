@@ -279,18 +279,30 @@ function renderImportedSvgLayer(
     domEl.parentNode.insertBefore(group, domEl.nextSibling);
   });
 
-  svgEl.setAttribute('x', String(layer.x));
-  svgEl.setAttribute('y', String(layer.y));
+  svgEl.setAttribute('x', '0');
+  svgEl.setAttribute('y', '0');
   svgEl.setAttribute('width', String(layer.width));
   svgEl.setAttribute('height', String(layer.height));
   svgEl.setAttribute('viewBox', layer.viewBox);
   svgEl.setAttribute('class', scopeClass);
-  if (layer.opacity < 1) {
-    svgEl.setAttribute('opacity', String(layer.opacity));
-  }
 
   const serializer = new XMLSerializer();
-  return { css, markup: serializer.serializeToString(svgEl) };
+  const innerSvg = serializer.serializeToString(svgEl);
+  const cx = layer.width / 2;
+  const cy = layer.height / 2;
+  const xforms: string[] = [];
+  if (layer.rotation) xforms.push(`rotate(${layer.rotation}, ${cx}, ${cy})`);
+  if (layer.flipX || layer.flipY) {
+    xforms.push(
+      `translate(${cx}, ${cy}) scale(${layer.flipX ? -1 : 1}, ${layer.flipY ? -1 : 1}) translate(${-cx}, ${-cy})`
+    );
+  }
+  const opAttr = layer.opacity < 1 ? ` opacity="${layer.opacity}"` : '';
+  const innerWrap = xforms.length > 0 ? `<g transform="${xforms.join(' ')}">${innerSvg}</g>` : innerSvg;
+  return {
+    css,
+    markup: `<g transform="translate(${layer.x}, ${layer.y})"${opAttr}>${innerWrap}</g>`,
+  };
 }
 
 /**

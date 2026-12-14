@@ -367,6 +367,9 @@ export interface ImportedSvgLayer {
   height: number;
   viewBox: string;
   opacity: number;
+  rotation?: number;
+  flipX?: boolean;
+  flipY?: boolean;
   locked?: boolean;
   sanitizedSvg: string;
   elements: ParsedSvgElement[];

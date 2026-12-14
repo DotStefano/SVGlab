@@ -27,6 +27,7 @@ import {
 import {
   fetchGithubIconsCatalog,
   fetchIconAsDataUrl,
+  fetchIconAsSvgText,
   getCachedGithubCatalog,
   getSavedIconsRepo,
   GithubIconItem,
@@ -46,6 +47,7 @@ interface ShapeGalleryModalProps {
   selectedNode?: PathwayNode;
   onInsertNodePreset: (preset: Partial<PathwayNode>) => void;
   onInsertCompartmentStyle?: (style: 'membrane' | 'mitochondria' | 'cytoplasm') => void;
+  onImportSvgCode?: (svgCode: string, name: string, preferredMaxSize?: number) => void;
 }
 
 const ITEMS_STORAGE_KEY = 'metaboflow_custom_shapes_v1';
@@ -279,6 +281,7 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
   selectedNode,
   onInsertNodePreset,
   onInsertCompartmentStyle,
+  onImportSvgCode,
 }) => {
   const [activeTab, setActiveTab] = useState<string>('receptors');
   const [customCategories, setCustomCategories] = useState<CustomShapeCategory[]>(() => {
@@ -316,6 +319,7 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
   const [ghSearch, setGhSearch] = useState('');
   const [ghLoading, setGhLoading] = useState(false);
   const [ghInsertingId, setGhInsertingId] = useState<string | null>(null);
+  const [ghInsertMode, setGhInsertMode] = useState<'editable-svg' | 'node'>('editable-svg');
   const [ghError, setGhError] = useState<string | null>(null);
 
   const loadGithubIcons = useCallback(
@@ -358,7 +362,16 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
 
   const handleInsertGithubIcon = async (item: GithubIconItem) => {
     setGhInsertingId(item.id);
+    setGhError(null);
     try {
+      if (item.ext === 'svg' && ghInsertMode === 'editable-svg' && onImportSvgCode) {
+        const rawSvg = await fetchIconAsSvgText(item.url);
+        if (rawSvg) {
+          onImportSvgCode(rawSvg, item.name, 180);
+          onClose();
+          return;
+        }
+      }
       const dataUrl = await fetchIconAsDataUrl(item.url);
       onInsertNodePreset({
         kind: 'shape',
@@ -715,6 +728,28 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
                 <RefreshCw size={12} className={ghLoading ? 'spin-icon' : ''} />
                 <span>Actualizar</span>
               </button>
+            </div>
+
+            <div className="gh-mode-row">
+              <span className="gh-mode-label">Insertar .svg como:</span>
+              <div className="segmented-control mini-toggle-seg">
+                <button
+                  type="button"
+                  className={ghInsertMode === 'editable-svg' ? 'active' : ''}
+                  onClick={() => setGhInsertMode('editable-svg')}
+                  title="Permite cambiar colores, bordes, trazos, rotar y animar partes individuales del SVG"
+                >
+                  SVG Editable (colores y trazos)
+                </button>
+                <button
+                  type="button"
+                  className={ghInsertMode === 'node' ? 'active' : ''}
+                  onClick={() => setGhInsertMode('node')}
+                  title="Inserta como un solo bloque conectable con flechas y PTM"
+                >
+                  Nodo conectable
+                </button>
+              </div>
             </div>
 
             {ghCatalog && ghCatalog.categories.length > 0 && (

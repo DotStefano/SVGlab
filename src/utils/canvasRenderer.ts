@@ -822,13 +822,20 @@ export function renderPathwayFrame(
     drawCompartmentCanvas(ctx, comp, isDark, canvasBg, timeSec, globalSpeed)
   );
 
-  // 2. Imported SVG Layers (rasterized cleanly)
+  // 2. Imported SVG Layers (rasterized cleanly with rotation & flip support)
   (project.svgLayers || []).forEach((layer) => {
     const img = svgLayerImages[layer.id];
     if (!img) return;
     ctx.save();
     ctx.globalAlpha = layer.opacity;
-    ctx.drawImage(img, layer.x, layer.y, layer.width, layer.height);
+    const cx = layer.x + layer.width / 2;
+    const cy = layer.y + layer.height / 2;
+    ctx.translate(cx, cy);
+    if (layer.rotation) ctx.rotate((layer.rotation * Math.PI) / 180);
+    if (layer.flipX || layer.flipY) {
+      ctx.scale(layer.flipX ? -1 : 1, layer.flipY ? -1 : 1);
+    }
+    ctx.drawImage(img, -layer.width / 2, -layer.height / 2, layer.width, layer.height);
     ctx.restore();
   });
 

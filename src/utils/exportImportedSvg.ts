@@ -382,3 +382,349 @@ export function buildStandaloneImportedSvg(
   const serializer = new XMLSerializer();
   return `<?xml version="1.0" encoding="UTF-8"?>\n${serializer.serializeToString(svgEl)}`;
 }
+
+// ==================== DIRECT SVG VECTOR EDITING UTILITIES ====================
+
+const NAMED_COLORS: Record<string, string> = {
+  black: '#000000',
+  white: '#ffffff',
+  red: '#ff0000',
+  green: '#008000',
+  blue: '#0000ff',
+  yellow: '#ffff00',
+  cyan: '#00ffff',
+  magenta: '#ff00ff',
+  gray: '#808080',
+  grey: '#808080',
+  silver: '#c0c0c0',
+  maroon: '#800000',
+  olive: '#808000',
+  lime: '#00ff00',
+  aqua: '#00ffff',
+  teal: '#008080',
+  navy: '#000080',
+  fuchsia: '#ff00ff',
+  purple: '#800080',
+  orange: '#ffa500',
+  pink: '#ffc0cb',
+  brown: '#a52a2a',
+  gold: '#ffd700',
+};
+
+export function normalizeCssColorToHex(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const s = raw.trim().toLowerCase().replace(/\s*!important\s*$/, '');
+  if (
+    !s ||
+    s === 'none' ||
+    s === 'transparent' ||
+    s === 'inherit' ||
+    s === 'currentcolor' ||
+    s.startsWith('url(')
+  ) {
+    return null;
+  }
+  if (NAMED_COLORS[s]) return NAMED_COLORS[s];
+
+  const hex3 = /^#([0-9a-f]{3})$/i.exec(s);
+  if (hex3) {
+    const [r, g, b] = hex3[1].split('');
+    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+  }
+  const hex6 = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(s);
+  if (hex6) {
+    return `#${hex6[1]}`.toLowerCase();
+  }
+  const rgb = /^rgba?\(\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})/i.exec(s);
+  if (rgb) {
+    const toHex = (n: string) =>
+      Math.max(0, Math.min(255, Number(n)))
+        .toString(16)
+        .padStart(2, '0');
+    return `#${toHex(rgb[1])}${toHex(rgb[2])}${toHex(rgb[3])}`;
+  }
+  return null;
+}
+
+function collectElementsMetadata(svgEl: Element): ParsedSvgElement[] {
+  const elements: ParsedSvgElement[] = [];
+  let fallbackCounter = 0;
+
+  const walk = (node: Element, depth: number) => {
+    const tag = node.tagName.toLowerCase();
+    if (tag === 'defs' || tag === 'style' || tag === 'title' || tag === 'desc') {
+      return;
+    }
+    const uid = node.getAttribute('data-mf-id');
+    if (uid && DRAWABLE_TAGS.has(tag)) {
+      fallbackCounter++;
+      const originalId = node.getAttribute('id') || node.getAttribute('data-name');
+      const textSnippet =
+        tag === 'text' ? (node.textContent || '').trim().slice(0, 26) : '';
+      const displayName =
+        originalId || (textSnippet ? `Texto: "${textSnippet}"` : `${tag} #${fallbackCounter}`);
+      const styleAttr = (node as SVGElement).style;
+      const fill = styleAttr?.getPropertyValue('fill') || node.getAttribute('fill') || 'inherit';
+      const stroke = styleAttr?.getPropertyValue('stroke') || node.getAttribute('stroke') || 'none';
+      elements.push({
+        uid,
+        tag,
+        displayName,
+        isPathLike: PATH_LIKE_TAGS.has(tag),
+        depth,
+        fill,
+        stroke,
+        pathD: elementToPathD(node),
+        transform: node.getAttribute('transform') || undefined,
+      });
+    }
+    Array.from(node.children).forEach((child) => walk(child, depth + 1));
+  };
+
+  Array.from(svgEl.children).forEach((child) => walk(child, 0));
+  return elements;
+}
+
+/**
+ * Extracts all unique normalized hex colors found in an SVG's fills, strokes, stops, and style blocks.
+ */
+export function extractSvgPaletteColors(sanitizedSvg: string): string[] {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(sanitizedSvg, 'image/svg+xml');
+  const svgEl = doc.querySelector('svg');
+  if (!svgEl) return [];
+
+  const counts = new Map<string, number>();
+  const addColor = (raw: string | null | undefined) => {
+    const hex = normalizeCssColorToHex(raw);
+    if (!hex) return;
+    counts.set(hex, (counts.get(hex) || 0) + 1);
+  };
+
+  svgEl.querySelectorAll('*').forEach((el) => {
+    addColor(el.getAttribute('fill'));
+    addColor(el.getAttribute('stroke'));
+    addColor(el.getAttribute('stop-color'));
+    const styleStr = el.getAttribute('style') || '';
+    if (styleStr) {
+      const propRe = /(?:^|;)\s*(fill|stroke|stop-color)\s*:\s*([^;]+)/gi;
+      let m: RegExpExecArray | null;
+      while ((m = propRe.exec(styleStr)) !== null) {
+        addColor(m[2]);
+      }
+    }
+  });
+
+  svgEl.querySelectorAll('style').forEach((st) => {
+    const css = st.textContent || '';
+    const propRe = /(fill|stroke|stop-color)\s*:\s*([^;}\n]+)/gi;
+    let m: RegExpExecArray | null;
+    while ((m = propRe.exec(css)) !== null) {
+      addColor(m[2]);
+    }
+  });
+
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([hex]) => hex)
+    .slice(0, 24);
+}
+
+/**
+ * Globally replaces one color (oldHex) with another (newHex) across the entire SVG layer.
+ */
+export function replaceSvgColor(
+  sanitizedSvg: string,
+  oldHex: string,
+  newHex: string
+): { sanitizedSvg: string; elements: ParsedSvgElement[] } {
+  const targetOld = normalizeCssColorToHex(oldHex);
+  const targetNew = normalizeCssColorToHex(newHex) || newHex;
+  if (!targetOld) {
+    return { sanitizedSvg, elements: [] };
+  }
+
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(sanitizedSvg, 'image/svg+xml');
+  const svgEl = doc.querySelector('svg');
+  if (!svgEl) return { sanitizedSvg, elements: [] };
+
+  svgEl.querySelectorAll('*').forEach((el) => {
+    for (const attr of ['fill', 'stroke', 'stop-color']) {
+      if (normalizeCssColorToHex(el.getAttribute(attr)) === targetOld) {
+        el.setAttribute(attr, targetNew);
+      }
+    }
+    const styleStr = el.getAttribute('style');
+    if (styleStr) {
+      const replaced = styleStr.replace(
+        /(fill|stroke|stop-color)(\s*:\s*)([^;]+)/gi,
+        (full, prop, sep, val) => {
+          const hasImp = /!important/i.test(val);
+          if (normalizeCssColorToHex(val) === targetOld) {
+            return `${prop}${sep}${targetNew}${hasImp ? ' !important' : ''}`;
+          }
+          return full;
+        }
+      );
+      if (replaced !== styleStr) el.setAttribute('style', replaced);
+    }
+  });
+
+  svgEl.querySelectorAll('style').forEach((st) => {
+    const css = st.textContent || '';
+    const replaced = css.replace(
+      /(fill|stroke|stop-color)(\s*:\s*)([^;}\n]+)/gi,
+      (full, prop, sep, val) => {
+        const hasImp = /!important/i.test(val);
+        if (normalizeCssColorToHex(val) === targetOld) {
+          return `${prop}${sep}${targetNew}${hasImp ? ' !important' : ''}`;
+        }
+        return full;
+      }
+    );
+    if (replaced !== css) st.textContent = replaced;
+  });
+
+  const elements = collectElementsMetadata(svgEl);
+  const serializer = new XMLSerializer();
+  return { sanitizedSvg: serializer.serializeToString(svgEl), elements };
+}
+
+export interface SvgElementEditableStyle {
+  fill: string; // '#rrggbb' or 'none'
+  stroke: string; // '#rrggbb' or 'none'
+  strokeWidth: number;
+  opacity: number;
+  hidden: boolean;
+  textContent: string;
+}
+
+export function getSvgElementStyle(
+  sanitizedSvg: string,
+  uid: string
+): SvgElementEditableStyle {
+  const fallback: SvgElementEditableStyle = {
+    fill: '#334155',
+    stroke: 'none',
+    strokeWidth: 1,
+    opacity: 1,
+    hidden: false,
+    textContent: '',
+  };
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(sanitizedSvg, 'image/svg+xml');
+  const el = doc.querySelector(`[data-mf-id="${uid}"]`) as SVGElement | null;
+  if (!el) return fallback;
+
+  const rawFill = el.style?.getPropertyValue('fill') || el.getAttribute('fill') || '';
+  const rawStroke = el.style?.getPropertyValue('stroke') || el.getAttribute('stroke') || '';
+  const rawSw =
+    el.style?.getPropertyValue('stroke-width') || el.getAttribute('stroke-width') || '1';
+  const rawOp = el.style?.getPropertyValue('opacity') || el.getAttribute('opacity') || '1';
+  const rawDisp = el.style?.getPropertyValue('display') || el.getAttribute('display') || '';
+  const rawVis = el.style?.getPropertyValue('visibility') || el.getAttribute('visibility') || '';
+
+  const fillNorm =
+    rawFill.trim().toLowerCase() === 'none'
+      ? 'none'
+      : normalizeCssColorToHex(rawFill) || '#334155';
+  const strokeNorm =
+    !rawStroke || rawStroke.trim().toLowerCase() === 'none'
+      ? 'none'
+      : normalizeCssColorToHex(rawStroke) || 'none';
+
+  return {
+    fill: fillNorm,
+    stroke: strokeNorm,
+    strokeWidth: Math.max(0, Number.parseFloat(rawSw) || 1),
+    opacity: Math.max(0, Math.min(1, Number.parseFloat(rawOp) ?? 1)),
+    hidden: rawDisp.trim() === 'none' || rawVis.trim() === 'hidden',
+    textContent: el.tagName.toLowerCase() === 'text' ? el.textContent || '' : '',
+  };
+}
+
+export function updateSvgElementStyle(
+  sanitizedSvg: string,
+  uid: string,
+  patch: Partial<SvgElementEditableStyle>
+): { sanitizedSvg: string; elements: ParsedSvgElement[] } {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(sanitizedSvg, 'image/svg+xml');
+  const svgEl = doc.querySelector('svg');
+  const el = svgEl?.querySelector(`[data-mf-id="${uid}"]`) as SVGElement | null;
+  if (!svgEl || !el) return { sanitizedSvg, elements: [] };
+
+  if (patch.fill !== undefined) {
+    el.setAttribute('fill', patch.fill);
+    el.style.setProperty('fill', patch.fill, 'important');
+  }
+  if (patch.stroke !== undefined) {
+    el.setAttribute('stroke', patch.stroke);
+    el.style.setProperty('stroke', patch.stroke, 'important');
+  }
+  if (patch.strokeWidth !== undefined) {
+    const sw = String(Math.max(0, patch.strokeWidth));
+    el.setAttribute('stroke-width', sw);
+    el.style.setProperty('stroke-width', sw, 'important');
+  }
+  if (patch.opacity !== undefined) {
+    const op = String(Math.max(0, Math.min(1, patch.opacity)));
+    el.setAttribute('opacity', op);
+    el.style.setProperty('opacity', op, 'important');
+  }
+  if (patch.hidden !== undefined) {
+    if (patch.hidden) {
+      el.setAttribute('display', 'none');
+      el.style.setProperty('display', 'none', 'important');
+    } else {
+      el.removeAttribute('display');
+      el.style.removeProperty('display');
+      el.removeAttribute('visibility');
+      el.style.removeProperty('visibility');
+    }
+  }
+  if (patch.textContent !== undefined && el.tagName.toLowerCase() === 'text') {
+    el.textContent = patch.textContent;
+  }
+
+  const elements = collectElementsMetadata(svgEl);
+  const serializer = new XMLSerializer();
+  return { sanitizedSvg: serializer.serializeToString(svgEl), elements };
+}
+
+export function deleteSvgElement(
+  sanitizedSvg: string,
+  uid: string
+): { sanitizedSvg: string; elements: ParsedSvgElement[] } {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(sanitizedSvg, 'image/svg+xml');
+  const svgEl = doc.querySelector('svg');
+  const el = svgEl?.querySelector(`[data-mf-id="${uid}"]`);
+  if (!svgEl || !el) return { sanitizedSvg, elements: [] };
+  el.remove();
+  const elements = collectElementsMetadata(svgEl);
+  const serializer = new XMLSerializer();
+  return { sanitizedSvg: serializer.serializeToString(svgEl), elements };
+}
+
+/**
+ * Decodes a data:image/svg+xml URL (base64 or UTF-8 encoded) back into raw SVG XML text.
+ */
+export function decodeSvgDataUrl(dataUrl: string): string | null {
+  if (!dataUrl.startsWith('data:image/svg+xml')) return null;
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx < 0) return null;
+  const meta = dataUrl.slice(0, commaIdx).toLowerCase();
+  const payload = dataUrl.slice(commaIdx + 1);
+  try {
+    if (meta.includes(';base64')) {
+      const binary = atob(payload);
+      const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+      return new TextDecoder('utf-8').decode(bytes);
+    }
+    return decodeURIComponent(payload);
+  } catch {
+    return null;
+  }
+}

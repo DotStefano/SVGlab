@@ -38,7 +38,7 @@ import {
   PathwayProject,
   PlaybackMode,
 } from '../../types/pathway';
-import { parseImportedSvg } from '../../utils/exportImportedSvg';
+import { decodeSvgDataUrl, parseImportedSvg } from '../../utils/exportImportedSvg';
 import { buildStandalonePathwaySvg } from '../../utils/exportPathwaySvg';
 import { CloudSyncModal } from '../CloudSyncModal';
 import { ExportModal } from '../ExportModal';
@@ -651,19 +651,33 @@ export const PathwayEditor: React.FC = () => {
   };
 
   const importRawSvgIntoCanvas = useCallback(
-    (rawSvg: string, layerName: string) => {
+    (rawSvg: string, layerName: string, preferredMaxSize?: number) => {
       try {
         const parsed = parseImportedSvg(rawSvg);
-        const maxW = Math.min(820, project.canvasWidth - 120);
-        const aspect = parsed.width / Math.max(1, parsed.height);
-        const width = Math.round(Math.min(parsed.width, maxW));
-        const height = Math.round(width / Math.max(0.2, aspect));
+        const aspect = Math.max(0.15, Math.min(8, parsed.width / Math.max(1, parsed.height)));
+        let width: number;
+        let height: number;
+        if (preferredMaxSize && preferredMaxSize > 0) {
+          if (aspect >= 1) {
+            width = Math.round(preferredMaxSize);
+            height = Math.max(24, Math.round(preferredMaxSize / aspect));
+          } else {
+            height = Math.round(preferredMaxSize);
+            width = Math.max(24, Math.round(preferredMaxSize * aspect));
+          }
+        } else {
+          const maxW = Math.min(820, project.canvasWidth - 120);
+          width = Math.round(Math.min(Math.max(parsed.width, 80), maxW));
+          height = Math.max(24, Math.round(width / aspect));
+        }
+
+        const offset = preferredMaxSize ? (insertOffsetRef.current++ % 6) * 24 : 0;
 
         const newLayer: ImportedSvgLayer = {
           id: `svg-layer-${Date.now()}`,
           name: layerName,
-          x: Math.round(Math.max(40, (project.canvasWidth - width) / 2)),
-          y: Math.round(Math.max(60, (project.canvasHeight - height) / 2)),
+          x: Math.round(Math.max(24, (project.canvasWidth - width) / 2 + offset - 30)),
+          y: Math.round(Math.max(24, (project.canvasHeight - height) / 2 + offset - 30)),
           width,
           height,
           viewBox: parsed.viewBox,
@@ -681,6 +695,7 @@ export const PathwayEditor: React.FC = () => {
           true
         );
         setSelection({ type: 'svg-layer', layerId: newLayer.id });
+        setActiveTool('select');
         setIsLayersOpen(true);
         setSvgError(null);
       } catch (err) {
@@ -689,7 +704,52 @@ export const PathwayEditor: React.FC = () => {
         );
       }
     },
-    [handleChangeProject, project.canvasWidth, project.canvasHeight]
+    [handleChangeProject, project.canvasWidth, project.canvasHeight, setSelection]
+  );
+
+  const handleConvertSvgNodeToLayer = useCallback(
+    (node: PathwayNode) => {
+      if (!node.customGraphic) return;
+      const rawSvg = decodeSvgDataUrl(node.customGraphic);
+      if (!rawSvg) return;
+      try {
+        const parsed = parseImportedSvg(rawSvg);
+        const newLayer: ImportedSvgLayer = {
+          id: `svg-layer-${Date.now()}`,
+          name: node.label || 'Icono SVG',
+          x: Math.round(node.x - node.width / 2),
+          y: Math.round(node.y - node.height / 2),
+          width: Math.max(24, Math.round(node.width)),
+          height: Math.max(24, Math.round(node.height)),
+          viewBox: parsed.viewBox,
+          opacity: node.fillOpacity ?? 1,
+          rotation: node.rotation,
+          flipX: node.flipX,
+          flipY: node.flipY,
+          sanitizedSvg: parsed.sanitizedSvg,
+          elements: parsed.elements,
+          configs: {},
+        };
+        handleChangeProject(
+          (prev) => ({
+            ...prev,
+            nodes: prev.nodes.filter((n) => n.id !== node.id),
+            edges: prev.edges.filter(
+              (ed) => ed.sourceId !== node.id && ed.targetId !== node.id
+            ),
+            svgLayers: [...(prev.svgLayers || []), newLayer],
+          }),
+          true
+        );
+        setSelection({ type: 'svg-layer', layerId: newLayer.id });
+        setIsLayersOpen(true);
+      } catch (err) {
+        setSvgError(
+          err instanceof Error ? err.message : 'No se pudo convertir el SVG.'
+        );
+      }
+    },
+    [handleChangeProject, setSelection]
   );
 
   const handleImportSvgFile = useCallback(
@@ -1236,6 +1296,7 @@ export const PathwayEditor: React.FC = () => {
           onArrangeNode={handleArrangeNode}
           onFocusSelection={handleFocusSelection}
           onClearFocus={handleClearFocus}
+          onConvertSvgNodeToLayer={handleConvertSvgNodeToLayer}
           onChangeProject={handleChangeProject}
         />
       </div>
@@ -1279,6 +1340,7 @@ export const PathwayEditor: React.FC = () => {
         }
         onInsertNodePreset={handleInsertNodePreset}
         onInsertCompartmentStyle={handleInsertCompartmentStyle}
+        onImportSvgCode={importRawSvgIntoCanvas}
       />
 
       <PdbImportModal

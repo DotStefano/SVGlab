@@ -159,9 +159,37 @@ export const ImportedSvgLayerNode: React.FC<ImportedSvgLayerNodeProps> = ({
     return `${base}\n${selCss}`;
   }, [layer.configs, pathLengths, isPlaying, globalSpeed, scopeClass, selectedElementUid]);
 
+  const isActive = isLayerSelected || Boolean(selectedElementUid);
+
+  const innerTransform = useMemo(() => {
+    const cx = layer.width / 2;
+    const cy = layer.height / 2;
+    const parts: string[] = [];
+    if (layer.rotation) {
+      parts.push(`rotate(${layer.rotation}, ${cx}, ${cy})`);
+    }
+    if (layer.flipX || layer.flipY) {
+      const sx = layer.flipX ? -1 : 1;
+      const sy = layer.flipY ? -1 : 1;
+      parts.push(`translate(${cx}, ${cy}) scale(${sx}, ${sy}) translate(${-cx}, ${-cy})`);
+    }
+    return parts.length > 0 ? parts.join(' ') : undefined;
+  }, [layer.width, layer.height, layer.rotation, layer.flipX, layer.flipY]);
+
   const handlePointerDownInside = (e: React.PointerEvent) => {
     if (!interactive) return;
     e.stopPropagation();
+
+    // First click on an unselected SVG layer selects and drags the entire icon smoothly
+    if (!isActive) {
+      onSelectLayer(layer.id);
+      if (!layer.locked) {
+        onStartDragLayer(e, layer);
+      }
+      return;
+    }
+
+    // Once active, clicking a specific path/shape selects it for direct editing (color, stroke, animation)
     const target = e.target as Element | null;
     const match = target?.closest('[data-mf-id]');
     if (match) {
@@ -185,15 +213,19 @@ export const ImportedSvgLayerNode: React.FC<ImportedSvgLayerNodeProps> = ({
     >
       <style>{scopedCss}</style>
 
-      {/* Embedded imported SVG content */}
-      <g
-        ref={hostRef}
-        style={{ cursor: interactive ? 'pointer' : 'default' }}
-        onPointerDown={handlePointerDownInside}
-      />
+      {/* Embedded imported SVG content (with optional rotation & mirror transforms) */}
+      <g transform={innerTransform}>
+        <g
+          ref={hostRef}
+          style={{
+            cursor: interactive ? (isActive ? 'pointer' : 'move') : 'default',
+          }}
+          onPointerDown={handlePointerDownInside}
+        />
+      </g>
 
       {/* Selection frame & move/resize handles */}
-      {(isLayerSelected || Boolean(selectedElementUid)) && (
+      {isActive && (
         <g>
           <rect
             x={-2}

@@ -1088,8 +1088,8 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
     if (drag.kind === 'svg-resize') {
       const dx = world.x - drag.startWorldX;
       if (Math.abs(dx) > 2) drag.moved = true;
-      const nextW = Math.max(120, Math.round(drag.origW + dx));
-      const nextH = Math.max(80, Math.round(nextW / drag.aspect));
+      const nextW = Math.max(24, Math.round(drag.origW + dx));
+      const nextH = Math.max(24, Math.round(nextW / drag.aspect));
       onChangeProject(
         (prev) => ({
           ...prev,
