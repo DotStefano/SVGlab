@@ -1,7 +1,10 @@
 export const DEFAULT_ICONS_REPO = 'DotStefano/SVGlab-icons';
+export const BIOICONS_REPO = 'duerrsimon/bioicons';
 const REPO_STORAGE_KEY = 'svglab_gh_icons_repo_v1';
 const CACHE_STORAGE_KEY = 'svglab_gh_icons_cache_v1';
+const BIOICONS_CACHE_KEY = 'svglab_bioicons_cache_v1';
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const BIOICONS_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 export interface GithubIconItem {
   id: string;
@@ -10,6 +13,8 @@ export interface GithubIconItem {
   path: string;
   url: string;
   ext: string;
+  license?: string;
+  author?: string;
 }
 
 export interface GithubIconsCatalog {
@@ -180,6 +185,161 @@ export async function fetchGithubIconsCatalog(
     localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(catalog));
   } catch {
     // Ignore storage errors
+  }
+
+  return catalog;
+}
+
+function prettifyLicense(raw: string): string {
+  const s = raw.trim().toLowerCase();
+  if (s === 'cc-0' || s === 'cc0') return 'CC0';
+  if (s === 'mit') return 'MIT';
+  if (s === 'bsd') return 'BSD';
+  return raw
+    .replace(/^cc-by-sa-/i, 'CC BY-SA ')
+    .replace(/^cc-by-/i, 'CC BY ')
+    .replace(/^cc-/i, 'CC ')
+    .replace(/[_-]+/g, ' ')
+    .toUpperCase()
+    .trim();
+}
+
+function buildBioiconItem(path: string, branch: string): GithubIconItem | null {
+  // Bioicons structure: static/icons/<license>/<category>/<author>/<file>.svg
+  const rel = path.replace(/^static\/icons\//i, '');
+  const parts = rel.split('/').filter(Boolean);
+  if (parts.length < 2) return null;
+  const fileName = parts[parts.length - 1];
+  const ext = fileName.split('.').pop()?.toLowerCase() || 'svg';
+  const license = parts.length >= 4 ? prettifyLicense(parts[0]) : undefined;
+  const category =
+    parts.length >= 4
+      ? prettifyName(parts[1])
+      : parts.length === 3
+      ? prettifyName(parts[1])
+      : prettifyName(parts[0]);
+  const author = parts.length >= 4 ? prettifyName(parts[2]) : undefined;
+  const url = `https://raw.githubusercontent.com/${BIOICONS_REPO}/${branch}/${encodePathSegments(
+    path
+  )}`;
+  return {
+    id: `bio-${path}`,
+    name: prettifyName(fileName) || fileName,
+    category: category || 'General',
+    path,
+    url,
+    ext,
+    license,
+    author,
+  };
+}
+
+interface CompactBioiconsCache {
+  branch: string;
+  fetchedAt: number;
+  paths: string[];
+}
+
+export function getCachedBioiconsCatalog(): GithubIconsCatalog | null {
+  try {
+    const raw = localStorage.getItem(BIOICONS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CompactBioiconsCache;
+    if (!Array.isArray(parsed.paths) || parsed.paths.length === 0) return null;
+    const items = parsed.paths
+      .map((p) => buildBioiconItem(p, parsed.branch))
+      .filter((x): x is GithubIconItem => Boolean(x));
+    items.sort((a, b) => a.name.localeCompare(b.name));
+    const categories = Array.from(new Set(items.map((i) => i.category))).sort((a, b) =>
+      a.localeCompare(b)
+    );
+    return {
+      repo: BIOICONS_REPO,
+      branch: parsed.branch,
+      fetchedAt: parsed.fetchedAt,
+      items,
+      categories,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fetches the open-source Bioicons scientific vector catalog (duerrsimon/bioicons)
+ * directly from GitHub, parsing license, category, and author metadata from static/icons/.
+ */
+export async function fetchBioiconsCatalog(
+  forceRefresh = false
+): Promise<GithubIconsCatalog> {
+  const cached = getCachedBioiconsCatalog();
+  if (!forceRefresh && cached && Date.now() - cached.fetchedAt < BIOICONS_TTL_MS) {
+    return cached;
+  }
+
+  const branches = ['main', 'master'];
+  let treeData: { tree?: { path: string; type: string }[] } | null = null;
+  let usedBranch = 'main';
+  let lastError = '';
+
+  for (const br of branches) {
+    const apiUrl = `https://api.github.com/repos/${BIOICONS_REPO}/git/trees/${br}?recursive=1`;
+    const resp = await fetch(apiUrl, {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+    if (resp.ok) {
+      treeData = (await resp.json()) as { tree?: { path: string; type: string }[] };
+      usedBranch = br;
+      break;
+    }
+    if (resp.status === 403) {
+      if (cached) return cached;
+      throw new Error(
+        'Límite temporal de GitHub API alcanzado. Intenta de nuevo en unos minutos.'
+      );
+    }
+    lastError = `Error ${resp.status} al cargar Bioicons desde GitHub.`;
+  }
+
+  if (!treeData) {
+    if (cached) return cached;
+    throw new Error(lastError || 'No se pudo cargar el catálogo de Bioicons.');
+  }
+
+  const paths = (treeData.tree || [])
+    .filter(
+      (entry) =>
+        entry.type === 'blob' &&
+        /^static\/icons\/.+\.svg$/i.test(entry.path)
+    )
+    .map((entry) => entry.path);
+
+  const items = paths
+    .map((p) => buildBioiconItem(p, usedBranch))
+    .filter((x): x is GithubIconItem => Boolean(x));
+
+  items.sort((a, b) => a.name.localeCompare(b.name));
+  const categories = Array.from(new Set(items.map((i) => i.category))).sort((a, b) =>
+    a.localeCompare(b)
+  );
+
+  const catalog: GithubIconsCatalog = {
+    repo: BIOICONS_REPO,
+    branch: usedBranch,
+    fetchedAt: Date.now(),
+    items,
+    categories,
+  };
+
+  try {
+    const compact: CompactBioiconsCache = {
+      branch: usedBranch,
+      fetchedAt: catalog.fetchedAt,
+      paths,
+    };
+    localStorage.setItem(BIOICONS_CACHE_KEY, JSON.stringify(compact));
+  } catch {
+    // Ignore storage quota errors
   }
 
   return catalog;

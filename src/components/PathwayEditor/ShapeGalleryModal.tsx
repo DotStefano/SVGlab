@@ -4,6 +4,7 @@ import {
   Code2,
   Cpu,
   Dna,
+  FlaskConical,
   FolderGit2,
   FolderPlus,
   Layers,
@@ -25,9 +26,12 @@ import {
   ShapeKind,
 } from '../../types/pathway';
 import {
+  BIOICONS_REPO,
+  fetchBioiconsCatalog,
   fetchGithubIconsCatalog,
   fetchIconAsDataUrl,
   fetchIconAsSvgText,
+  getCachedBioiconsCatalog,
   getCachedGithubCatalog,
   getSavedIconsRepo,
   GithubIconItem,
@@ -322,6 +326,67 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
   const [ghInsertMode, setGhInsertMode] = useState<'editable-svg' | 'node'>('editable-svg');
   const [ghError, setGhError] = useState<string | null>(null);
 
+  // Open-Source Bioicons Library (duerrsimon/bioicons)
+  const [bioCatalog, setBioCatalog] = useState<GithubIconsCatalog | null>(() =>
+    getCachedBioiconsCatalog()
+  );
+  const [bioSubCat, setBioSubCat] = useState<string>('ALL');
+  const [bioLicenseFilter, setBioLicenseFilter] = useState<string>('ALL');
+  const [bioSearch, setBioSearch] = useState('');
+  const [bioVisibleCount, setBioVisibleCount] = useState(60);
+  const [bioLoading, setBioLoading] = useState(false);
+  const [bioError, setBioError] = useState<string | null>(null);
+
+  const loadBioicons = useCallback(async (force = false) => {
+    setBioLoading(true);
+    setBioError(null);
+    try {
+      const cat = await fetchBioiconsCatalog(force);
+      setBioCatalog(cat);
+    } catch (err) {
+      setBioError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo cargar el catálogo de Bioicons.'
+      );
+    } finally {
+      setBioLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isOpen && activeTab === 'bioicons') {
+      loadBioicons(false);
+    }
+  }, [isOpen, activeTab, loadBioicons]);
+
+  useEffect(() => {
+    setBioVisibleCount(60);
+  }, [bioSubCat, bioLicenseFilter, bioSearch]);
+
+  const filteredBioItems = useMemo(() => {
+    if (!bioCatalog) return [];
+    const q = bioSearch.trim().toLowerCase();
+    return bioCatalog.items.filter((item) => {
+      if (bioSubCat !== 'ALL' && item.category !== bioSubCat) return false;
+      if (bioLicenseFilter !== 'ALL') {
+        const lic = (item.license || '').toUpperCase();
+        if (bioLicenseFilter === 'CC0' && lic !== 'CC0') return false;
+        if (bioLicenseFilter === 'CCBY' && !lic.startsWith('CC BY')) return false;
+        if (bioLicenseFilter === 'MIT' && lic !== 'MIT' && lic !== 'BSD') return false;
+      }
+      if (
+        q &&
+        !item.name.toLowerCase().includes(q) &&
+        !item.category.toLowerCase().includes(q) &&
+        !(item.author || '').toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [bioCatalog, bioSubCat, bioLicenseFilter, bioSearch]);
+
   const loadGithubIcons = useCallback(
     async (targetRepo: string, force = false) => {
       setGhLoading(true);
@@ -534,6 +599,20 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
             </span>
           </button>
 
+          <button
+            className={`bio-tab-btn ${activeTab === 'bioicons' ? 'active' : ''}`}
+            onClick={() => setActiveTab('bioicons')}
+            title={`Biblioteca científica open-source Bioicons (github.com/${BIOICONS_REPO})`}
+          >
+            <FlaskConical size={13} />
+            <span>
+              Bioicons
+              {bioCatalog && bioCatalog.items.length > 0
+                ? ` (${bioCatalog.items.length})`
+                : ''}
+            </span>
+          </button>
+
           {BUILTIN_TABS.map((t) => {
             const extraCount = customShapes.filter(
               (s) => (s.categoryId || 'basic') === t.id
@@ -608,8 +687,8 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
           )}
         </div>
 
-        {/* Per-Category Manual Add Strip (hidden on GitHub live repo tab) */}
-        {activeTab !== 'github' && (
+        {/* Per-Category Manual Add Strip (hidden on GitHub / Bioicons live repo tabs) */}
+        {activeTab !== 'github' && activeTab !== 'bioicons' && (
           <div className="gallery-add-strip">
             <span className="gallery-add-label">
               Agregar a <b>{activeTabName}</b>:
@@ -779,6 +858,100 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
           </div>
         )}
 
+        {/* Open-Source Bioicons Library Toolbar */}
+        {activeTab === 'bioicons' && (
+          <div className="gh-icons-toolbar">
+            <div className="gh-repo-row">
+              <div className="gh-repo-badge">
+                <FlaskConical size={13} className="bio-accent-icon" />
+                <span>
+                  Catálogo <b>Bioicons</b> ({BIOICONS_REPO})
+                </span>
+              </div>
+
+              <div className="gh-search-wrap">
+                <Search size={12} />
+                <input
+                  type="text"
+                  placeholder="Buscar ej. neuron, dna, pipette..."
+                  value={bioSearch}
+                  onChange={(e) => setBioSearch(e.target.value)}
+                />
+              </div>
+
+              <select
+                className="bio-license-select"
+                value={bioLicenseFilter}
+                onChange={(e) => setBioLicenseFilter(e.target.value)}
+                title="Filtrar por licencia"
+              >
+                <option value="ALL">Todas las licencias</option>
+                <option value="CC0">Solo CC0 (Dominio público)</option>
+                <option value="CCBY">CC BY (Con atribución)</option>
+                <option value="MIT">MIT / BSD</option>
+              </select>
+
+              <button
+                className="chip-btn gallery-mini-chip"
+                disabled={bioLoading}
+                onClick={() => loadBioicons(true)}
+                title="Actualizar catálogo Bioicons desde GitHub"
+              >
+                <RefreshCw size={12} className={bioLoading ? 'spin-icon' : ''} />
+                <span>Actualizar</span>
+              </button>
+            </div>
+
+            <div className="gh-mode-row">
+              <span className="gh-mode-label">Insertar .svg como:</span>
+              <div className="segmented-control mini-toggle-seg">
+                <button
+                  type="button"
+                  className={ghInsertMode === 'editable-svg' ? 'active' : ''}
+                  onClick={() => setGhInsertMode('editable-svg')}
+                >
+                  SVG Editable (colores y trazos)
+                </button>
+                <button
+                  type="button"
+                  className={ghInsertMode === 'node' ? 'active' : ''}
+                  onClick={() => setGhInsertMode('node')}
+                >
+                  Nodo conectable
+                </button>
+              </div>
+              <span className="bio-credit-note">
+                Fuente: <b>bioicons.com</b> · Verifica la licencia (CC0 / CC BY / MIT) al publicar.
+              </span>
+            </div>
+
+            {bioCatalog && bioCatalog.categories.length > 0 && (
+              <div className="gh-subcats-row bio-subcats-scroll">
+                <button
+                  className={`gh-subcat-pill ${bioSubCat === 'ALL' ? 'active' : ''}`}
+                  onClick={() => setBioSubCat('ALL')}
+                >
+                  Todos ({bioCatalog.items.length})
+                </button>
+                {bioCatalog.categories.map((cat) => {
+                  const cnt = bioCatalog.items.filter((i) => i.category === cat).length;
+                  return (
+                    <button
+                      key={cat}
+                      className={`gh-subcat-pill ${bioSubCat === cat ? 'active' : ''}`}
+                      onClick={() => setBioSubCat(cat)}
+                    >
+                      {cat} ({cnt})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {bioError && <div className="video-error-box">{bioError}</div>}
+          </div>
+        )}
+
         {/* Optional Inline Paste SVG Form */}
         {isPastingSvg && (
           <div className="gallery-paste-box">
@@ -858,6 +1031,63 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
                   <small className="gh-item-cat-tag">{item.category}</small>
                 </button>
               ))
+            )
+          ) : activeTab === 'bioicons' ? (
+            bioLoading && !bioCatalog ? (
+              <div className="gallery-empty">
+                <Loader2 size={20} className="spin-icon" style={{ marginBottom: 6 }} />
+                <p>
+                  Cargando catálogo científico <b>Bioicons</b> ({BIOICONS_REPO})…
+                </p>
+              </div>
+            ) : filteredBioItems.length === 0 ? (
+              <div className="gallery-empty">
+                <p>No se encontraron iconos en Bioicons con ese filtro o búsqueda.</p>
+              </div>
+            ) : (
+              <>
+                {filteredBioItems.slice(0, bioVisibleCount).map((item) => (
+                  <button
+                    key={item.id}
+                    className="gallery-item-card"
+                    disabled={ghInsertingId === item.id}
+                    onClick={() => handleInsertGithubIcon(item)}
+                    title={`${item.name} · ${item.category}${
+                      item.author ? ` · Autor: ${item.author}` : ''
+                    }${item.license ? ` · Licencia: ${item.license}` : ''}`}
+                  >
+                    {ghInsertingId === item.id ? (
+                      <Loader2 size={22} className="spin-icon" />
+                    ) : (
+                      <img
+                        src={item.url}
+                        alt={item.name}
+                        loading="lazy"
+                        className="gallery-custom-img"
+                      />
+                    )}
+                    <span>{item.name}</span>
+                    <div className="bio-card-tags">
+                      <small className="gh-item-cat-tag">{item.category}</small>
+                      {item.license && (
+                        <small className="bio-lic-tag">{item.license}</small>
+                      )}
+                    </div>
+                  </button>
+                ))}
+                {filteredBioItems.length > bioVisibleCount && (
+                  <div className="bio-load-more-wrap">
+                    <button
+                      type="button"
+                      className="chip-btn primary-chip"
+                      onClick={() => setBioVisibleCount((c) => c + 60)}
+                    >
+                      Cargar 60 más ({filteredBioItems.length - bioVisibleCount}{' '}
+                      restantes)
+                    </button>
+                  </div>
+                )}
+              </>
             )
           ) : (
             <>
