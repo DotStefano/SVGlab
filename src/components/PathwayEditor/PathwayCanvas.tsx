@@ -47,6 +47,7 @@ import {
   getComplexShapeSvgMarkup,
   getShadowCssFilter,
   getShapePolygonPoints,
+  getZoomCalloutLensCenterX,
   isBioVectorShape,
   isCircuitShape,
   isComplexVectorShape,
@@ -2407,6 +2408,9 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
                 : textAlign === 'right'
                 ? 'end'
                 : 'middle';
+            const zoomLensCx =
+              getZoomCalloutLensCenterX(nodeShape, node.width, node.height) *
+              (node.flipX ? -1 : 1);
             const textX =
               labelOutsideBottom
                 ? 0
@@ -2414,7 +2418,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
                 ? -hw + 8
                 : textAlign === 'right'
                 ? hw - 8
-                : 0;
+                : zoomLensCx;
             const textDecoration = getTextDecorationString(
               node.textUnderline,
               node.textStrikethrough
@@ -2863,7 +2867,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
                         })}
                       {subtitleText && (
                         <text
-                          x={0}
+                          x={labelOutsideBottom ? 0 : zoomLensCx}
                           y={
                             labelOutsideBottom
                               ? hh + 14 + labelLines.length * lineHeight

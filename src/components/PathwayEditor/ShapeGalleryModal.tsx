@@ -18,6 +18,7 @@ import {
   Trash2,
   Upload,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import {
   CustomShapeCategory,
@@ -42,6 +43,7 @@ import {
   getComplexShapeSvgMarkup,
   getShapePolygonPoints,
   isComplexVectorShape,
+  isZoomCalloutShape,
 } from '../../utils/shapes';
 import {
   importImageFileToCanvasAsset,
@@ -88,6 +90,21 @@ const BASIC_SHAPES: BuiltinShapeEntry[] = [
   { id: 'ring', label: 'Anillo / Plásmido', preset: { kind: 'shape', shape: 'ring', label: 'Plásmido', width: 96, height: 96, color: '#6366f1' } },
   { id: 'pub-scale', label: 'Barra de escala (10 µm)', preset: { kind: 'shape', shape: 'pub-scale-bar', label: '10 µm', width: 120, height: 34, color: '#0f172a', borderStyle: 'none', fontWeight: 'bold', fontSize: 11.5 } },
   { id: 'pub-panel', label: 'Panel de figura (A)', preset: { kind: 'shape', shape: 'pub-panel-badge', label: 'A', width: 34, height: 34, color: '#0f172a', textColor: '#ffffff', borderStyle: 'none', fontWeight: 'bold', fontSize: 16 } },
+];
+
+const CALLOUT_SHAPES: BuiltinShapeEntry[] = [
+  { id: 'co-cone-c', label: 'Cono sombreado + Círculo', preset: { kind: 'shape', shape: 'callout-zoom-cone-circle', label: '', width: 210, height: 132, color: '#ffffff', borderColor: '#5b84b1', borderWidth: 1.8 } },
+  { id: 'co-pt-c', label: 'Cono punteado + Círculo', preset: { kind: 'shape', shape: 'callout-zoom-point-circle', label: '', width: 210, height: 132, color: '#ffffff', borderColor: '#334155', borderWidth: 1.6 } },
+  { id: 'co-pt-cc', label: 'Zoom simétrico + Círculo', preset: { kind: 'shape', shape: 'callout-zoom-point-circle-center', label: '', width: 210, height: 128, color: '#f0f9ff', borderColor: '#334155', borderWidth: 1.6 } },
+  { id: 'co-c2c', label: 'Círculo a Círculo (punteado)', preset: { kind: 'shape', shape: 'callout-zoom-circle-circle', label: '', width: 230, height: 136, color: '#ffffff', borderColor: '#334155', borderWidth: 1.6 } },
+  { id: 'co-c2c-sh', label: 'Círculo a Círculo (sombreado)', preset: { kind: 'shape', shape: 'callout-zoom-circle-circle-shaded', label: '', width: 230, height: 136, color: '#ffffff', borderColor: '#5b84b1', borderWidth: 1.7 } },
+  { id: 'co-cone-sq', label: 'Cono sombreado + Cuadrado', preset: { kind: 'shape', shape: 'callout-zoom-cone-square', label: '', width: 210, height: 126, color: '#ffffff', borderColor: '#5b84b1', borderWidth: 1.8 } },
+  { id: 'co-pt-sq', label: 'Cono punteado + Cuadrado', preset: { kind: 'shape', shape: 'callout-zoom-point-square', label: '', width: 210, height: 126, color: '#ffffff', borderColor: '#334155', borderWidth: 1.6 } },
+  { id: 'co-sq2sq', label: 'Cuadrado a Cuadrado (punteado)', preset: { kind: 'shape', shape: 'callout-zoom-square-square', label: '', width: 224, height: 126, color: '#ffffff', borderColor: '#334155', borderWidth: 1.6 } },
+  { id: 'co-pt-rnd', label: 'Zoom punteado + Panel', preset: { kind: 'shape', shape: 'callout-zoom-point-rounded', label: '', width: 230, height: 126, color: '#f8fafc', borderColor: '#334155', borderWidth: 1.6, cornerRadius: 12 } },
+  { id: 'co-pin-c', label: 'Puntero + Círculo', preset: { kind: 'shape', shape: 'callout-pin-circle', label: '', width: 210, height: 128, color: '#ffffff', borderColor: '#334155', borderWidth: 1.6 } },
+  { id: 'co-pin-sq', label: 'Puntero + Cuadrado', preset: { kind: 'shape', shape: 'callout-pin-square', label: '', width: 210, height: 124, color: '#ffffff', borderColor: '#334155', borderWidth: 1.6 } },
+  { id: 'co-pin-bent', label: 'Puntero angular + Círculo', preset: { kind: 'shape', shape: 'callout-pin-bent-circle', label: '', width: 220, height: 128, color: '#ffffff', borderColor: '#334155', borderWidth: 1.6 } },
 ];
 
 const RECEPTOR_SHAPES: BuiltinShapeEntry[] = [
@@ -149,6 +166,7 @@ const BUILTIN_TABS: {
   entries: BuiltinShapeEntry[];
 }[] = [
   { id: 'basic', label: 'Formas', icon: <Shapes size={13} />, entries: BASIC_SHAPES },
+  { id: 'callouts', label: 'Callouts / Zoom', icon: <ZoomIn size={13} />, entries: CALLOUT_SHAPES },
   { id: 'membranes', label: 'Membranas', icon: <Layers size={13} />, entries: MEMBRANE_SHAPES },
   { id: 'receptors', label: 'Receptores', icon: <Radio size={13} />, entries: RECEPTOR_SHAPES },
   { id: 'cells', label: 'Células', icon: <Microscope size={13} />, entries: CELL_SHAPES },
@@ -172,6 +190,7 @@ function renderThumbSvg(preset: Partial<PathwayNode>) {
   }
 
   if (isComplexVectorShape(s)) {
+    const isCallout = isZoomCalloutShape(s);
     const fakeNode = {
       id: 'thumb',
       kind: preset.kind || 'shape',
@@ -179,16 +198,17 @@ function renderThumbSvg(preset: Partial<PathwayNode>) {
       label: '',
       x: 0,
       y: 0,
-      width: 48,
-      height: 40,
+      width: isCallout ? 58 : 48,
+      height: isCallout ? 36 : 40,
       color,
+      cornerRadius: preset.cornerRadius,
       step: 1,
       animation: 'none',
     } as PathwayNode;
-    const markup = getComplexShapeSvgMarkup(fakeNode, color, border, 1.5, 1);
+    const markup = getComplexShapeSvgMarkup(fakeNode, color, border, isCallout ? 1.35 : 1.5, 1);
     return (
       <svg
-        viewBox="-30 -25 60 50"
+        viewBox={isCallout ? '-31 -20 62 40' : '-30 -25 60 50'}
         className="gallery-thumb-svg"
         dangerouslySetInnerHTML={{ __html: markup }}
       />

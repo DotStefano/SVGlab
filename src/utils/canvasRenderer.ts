@@ -24,6 +24,7 @@ import {
 import {
   drawCircuitShapeCanvas,
   getShapePolygonPoints,
+  getZoomCalloutLensCenterX,
   hexToRgba,
   isBioVectorShape,
   isCircuitShape,
@@ -1313,13 +1314,16 @@ export function renderPathwayFrame(
 
       const labelY = labelOutsideBottom ? hh + 14 : subtitleText ? -6 : 0;
       const textAlign = labelOutsideBottom ? 'center' : node.textAlign || 'center';
+      const zoomLensCx =
+        getZoomCalloutLensCenterX(nodeShape, node.width, node.height) *
+        (node.flipX ? -1 : 1);
       const textX = labelOutsideBottom
         ? 0
         : textAlign === 'left'
         ? -hw + 8
         : textAlign === 'right'
         ? hw - 8
-        : 0;
+        : zoomLensCx;
       drawMultilineCanvasText(
         ctx,
         node.label,
@@ -1343,7 +1347,7 @@ export function renderPathwayFrame(
         ctx.textBaseline = 'middle';
         ctx.fillText(
           subtitleText,
-          0,
+          labelOutsideBottom ? 0 : zoomLensCx,
           labelOutsideBottom
             ? hh + 14 + node.label.split('\n').length * nodeFontSize * 1.24
             : node.label.includes('\n')

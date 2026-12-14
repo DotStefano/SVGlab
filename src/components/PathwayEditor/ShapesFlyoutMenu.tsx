@@ -5,6 +5,7 @@ import {
   Microscope,
   Square,
   Type,
+  ZoomIn,
 } from 'lucide-react';
 import { PathwayNode } from '../../types/pathway';
 
@@ -14,7 +15,7 @@ interface ShapesFlyoutMenuProps {
   onClose: () => void;
 }
 
-type ShapeMenuCat = 'shapes' | 'arrows' | 'text';
+type ShapeMenuCat = 'shapes' | 'callouts' | 'arrows' | 'text';
 
 interface ShapeFlyoutItem {
   id: string;
@@ -206,6 +207,262 @@ const BASIC_FLYOUT_SHAPES: ShapeFlyoutItem[] = [
   },
 ];
 
+const CALLOUT_ZOOM_SHAPES: ShapeFlyoutItem[] = [
+  {
+    id: 'co-cone-c',
+    title: 'Zoom cono sombreado + Círculo',
+    preset: {
+      kind: 'shape',
+      shape: 'callout-zoom-cone-circle',
+      label: '',
+      width: 210,
+      height: 132,
+      color: '#ffffff',
+      borderColor: '#5b84b1',
+      borderWidth: 1.8,
+    },
+    svg: (
+      <svg viewBox="0 0 44 28">
+        <path d="M 4 24 L 18 9 A 10 10 0 0 0 28 24 Z" fill="currentColor" fillOpacity="0.26" />
+        <circle cx="29" cy="14" r="10" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      </svg>
+    ),
+  },
+  {
+    id: 'co-pt-c',
+    title: 'Zoom punteado diagonal + Círculo',
+    preset: {
+      kind: 'shape',
+      shape: 'callout-zoom-point-circle',
+      label: '',
+      width: 210,
+      height: 132,
+      color: '#ffffff',
+      borderColor: '#334155',
+      borderWidth: 1.6,
+    },
+    svg: (
+      <svg viewBox="0 0 44 28">
+        <line x1="4" y1="23" x2="21" y2="7" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.2 2" />
+        <line x1="4" y1="23" x2="29" y2="24" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.2 2" />
+        <circle cx="29" cy="14" r="10" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      </svg>
+    ),
+  },
+  {
+    id: 'co-pt-cc',
+    title: 'Zoom punteado simétrico + Círculo',
+    preset: {
+      kind: 'shape',
+      shape: 'callout-zoom-point-circle-center',
+      label: '',
+      width: 210,
+      height: 128,
+      color: '#f0f9ff',
+      borderColor: '#334155',
+      borderWidth: 1.6,
+    },
+    svg: (
+      <svg viewBox="0 0 44 28">
+        <line x1="4" y1="14" x2="24" y2="5" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.2 2" />
+        <line x1="4" y1="14" x2="24" y2="23" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.2 2" />
+        <circle cx="29" cy="14" r="10" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      </svg>
+    ),
+  },
+  {
+    id: 'co-c2c',
+    title: 'Zoom Círculo a Círculo (punteado)',
+    preset: {
+      kind: 'shape',
+      shape: 'callout-zoom-circle-circle',
+      label: '',
+      width: 230,
+      height: 136,
+      color: '#ffffff',
+      borderColor: '#334155',
+      borderWidth: 1.6,
+    },
+    svg: (
+      <svg viewBox="0 0 44 28">
+        <line x1="7.5" y1="16" x2="22" y2="6.5" stroke="currentColor" strokeWidth="1.4" strokeDasharray="2.2 2" />
+        <line x1="9" y1="24" x2="29" y2="23.8" stroke="currentColor" strokeWidth="1.4" strokeDasharray="2.2 2" />
+        <circle cx="8.5" cy="20" r="4" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <circle cx="29.5" cy="14" r="9.8" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      </svg>
+    ),
+  },
+  {
+    id: 'co-cone-sq',
+    title: 'Zoom cono sombreado + Cuadrado',
+    preset: {
+      kind: 'shape',
+      shape: 'callout-zoom-cone-square',
+      label: '',
+      width: 210,
+      height: 126,
+      color: '#ffffff',
+      borderColor: '#5b84b1',
+      borderWidth: 1.8,
+    },
+    svg: (
+      <svg viewBox="0 0 44 28">
+        <polygon points="4,14 20,4 20,24" fill="currentColor" fillOpacity="0.26" />
+        <rect x="20" y="4" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      </svg>
+    ),
+  },
+  {
+    id: 'co-pt-sq',
+    title: 'Zoom punteado + Cuadrado',
+    preset: {
+      kind: 'shape',
+      shape: 'callout-zoom-point-square',
+      label: '',
+      width: 210,
+      height: 126,
+      color: '#ffffff',
+      borderColor: '#334155',
+      borderWidth: 1.6,
+    },
+    svg: (
+      <svg viewBox="0 0 44 28">
+        <line x1="4" y1="14" x2="20" y2="4" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.2 2" />
+        <line x1="4" y1="14" x2="20" y2="24" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.2 2" />
+        <rect x="20" y="4" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      </svg>
+    ),
+  },
+  {
+    id: 'co-sq2sq',
+    title: 'Zoom Cuadrado a Cuadrado (punteado)',
+    preset: {
+      kind: 'shape',
+      shape: 'callout-zoom-square-square',
+      label: '',
+      width: 224,
+      height: 126,
+      color: '#ffffff',
+      borderColor: '#334155',
+      borderWidth: 1.6,
+    },
+    svg: (
+      <svg viewBox="0 0 44 28">
+        <line x1="11" y1="13" x2="20" y2="4" stroke="currentColor" strokeWidth="1.4" strokeDasharray="2.2 2" />
+        <line x1="11" y1="20" x2="20" y2="24" stroke="currentColor" strokeWidth="1.4" strokeDasharray="2.2 2" />
+        <rect x="4" y="13" width="7" height="7" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <rect x="20" y="4" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      </svg>
+    ),
+  },
+  {
+    id: 'co-c2c-sh',
+    title: 'Zoom Círculo a Círculo (sombreado)',
+    preset: {
+      kind: 'shape',
+      shape: 'callout-zoom-circle-circle-shaded',
+      label: '',
+      width: 230,
+      height: 136,
+      color: '#ffffff',
+      borderColor: '#5b84b1',
+      borderWidth: 1.7,
+    },
+    svg: (
+      <svg viewBox="0 0 44 28">
+        <polygon points="8,16 23,6.5 29,23.8 9,24" fill="currentColor" fillOpacity="0.24" />
+        <circle cx="8.5" cy="20" r="4" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <circle cx="29.5" cy="14" r="9.8" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      </svg>
+    ),
+  },
+  {
+    id: 'co-pin-c',
+    title: 'Puntero + Círculo',
+    preset: {
+      kind: 'shape',
+      shape: 'callout-pin-circle',
+      label: '',
+      width: 210,
+      height: 128,
+      color: '#ffffff',
+      borderColor: '#334155',
+      borderWidth: 1.6,
+    },
+    svg: (
+      <svg viewBox="0 0 44 28">
+        <circle cx="6" cy="14" r="2.2" fill="currentColor" />
+        <line x1="6" y1="14" x2="19" y2="14" stroke="currentColor" strokeWidth="1.6" />
+        <circle cx="29" cy="14" r="10" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      </svg>
+    ),
+  },
+  {
+    id: 'co-pin-sq',
+    title: 'Puntero + Cuadrado',
+    preset: {
+      kind: 'shape',
+      shape: 'callout-pin-square',
+      label: '',
+      width: 210,
+      height: 124,
+      color: '#ffffff',
+      borderColor: '#334155',
+      borderWidth: 1.6,
+    },
+    svg: (
+      <svg viewBox="0 0 44 28">
+        <circle cx="6" cy="14" r="2.2" fill="currentColor" />
+        <line x1="6" y1="14" x2="20" y2="14" stroke="currentColor" strokeWidth="1.6" />
+        <rect x="20" y="4" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      </svg>
+    ),
+  },
+  {
+    id: 'co-pin-bent',
+    title: 'Puntero angular + Círculo',
+    preset: {
+      kind: 'shape',
+      shape: 'callout-pin-bent-circle',
+      label: '',
+      width: 220,
+      height: 128,
+      color: '#ffffff',
+      borderColor: '#334155',
+      borderWidth: 1.6,
+    },
+    svg: (
+      <svg viewBox="0 0 44 28">
+        <circle cx="6" cy="22" r="2.2" fill="currentColor" />
+        <polyline points="6,22 13,14 19,14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="29" cy="14" r="10" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      </svg>
+    ),
+  },
+  {
+    id: 'co-pt-rnd',
+    title: 'Zoom punteado + Panel redondeado',
+    preset: {
+      kind: 'shape',
+      shape: 'callout-zoom-point-rounded',
+      label: '',
+      width: 230,
+      height: 126,
+      color: '#f8fafc',
+      borderColor: '#334155',
+      borderWidth: 1.6,
+      cornerRadius: 12,
+    },
+    svg: (
+      <svg viewBox="0 0 44 28">
+        <line x1="4" y1="14" x2="18.5" y2="6" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.2 2" />
+        <line x1="4" y1="14" x2="18.5" y2="22" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.2 2" />
+        <rect x="17" y="4.5" width="23" height="19" rx="4.5" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      </svg>
+    ),
+  },
+];
+
 const BLOCK_ARROW_SHAPES: ShapeFlyoutItem[] = [
   {
     id: 'ba-chev',
@@ -282,6 +539,8 @@ export const ShapesFlyoutMenu: React.FC<ShapesFlyoutMenuProps> = ({
   const items =
     cat === 'shapes'
       ? BASIC_FLYOUT_SHAPES
+      : cat === 'callouts'
+      ? CALLOUT_ZOOM_SHAPES
       : cat === 'arrows'
       ? BLOCK_ARROW_SHAPES
       : TEXT_SHAPES;
@@ -296,6 +555,15 @@ export const ShapesFlyoutMenu: React.FC<ShapesFlyoutMenuProps> = ({
         >
           <Square size={15} />
           <span className="flyout-cat-label">Formas</span>
+          <ChevronRight size={13} className="flyout-chevron" />
+        </button>
+        <button
+          className={`flyout-cat-row ${cat === 'callouts' ? 'active' : ''}`}
+          onMouseEnter={() => setCat('callouts')}
+          onClick={() => setCat('callouts')}
+        >
+          <ZoomIn size={15} />
+          <span className="flyout-cat-label">Callouts / Zoom</span>
           <ChevronRight size={13} className="flyout-chevron" />
         </button>
         <button
@@ -336,6 +604,8 @@ export const ShapesFlyoutMenu: React.FC<ShapesFlyoutMenuProps> = ({
         <div className="flyout-grid-title">
           {cat === 'shapes'
             ? 'Formas geométricas'
+            : cat === 'callouts'
+            ? 'Callouts y lupa / zoom científico'
             : cat === 'arrows'
             ? 'Flechas y chevrones'
             : 'Formas de texto'}

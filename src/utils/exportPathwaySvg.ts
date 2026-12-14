@@ -30,6 +30,7 @@ import {
   getGlowCssFilter,
   getShadowCssFilter,
   getShapePolygonPoints,
+  getZoomCalloutLensCenterX,
   isBioVectorShape,
   isCircuitShape,
   isComplexVectorShape,
@@ -787,6 +788,9 @@ export function buildStandalonePathwaySvg(
             : 13;
 
         const textAlign = labelOutsideBottom ? 'center' : node.textAlign || 'center';
+        const zoomLensCx =
+          getZoomCalloutLensCenterX(nodeShape, node.width, node.height) *
+          (node.flipX ? -1 : 1);
         const textX =
           labelOutsideBottom
             ? 0
@@ -794,7 +798,7 @@ export function buildStandalonePathwaySvg(
             ? -hw + 8
             : textAlign === 'right'
             ? hw - 8
-            : 0;
+            : zoomLensCx;
         const textDec = getTextDecorationString(
           node.textUnderline,
           node.textStrikethrough
@@ -817,7 +821,7 @@ export function buildStandalonePathwaySvg(
       )}
       ${
         subtitleText
-          ? `<text x="0" y="${subY.toFixed(1)}" text-anchor="middle" fill="${node.inhibited ? '#b91c1c' : subTextColor}" class="mf-label" font-size="${Math.max(8.5, fontSize - 2.5)}" font-weight="500"${node.fontFamily ? ` font-family="${escapeXml(node.fontFamily)}"` : ''}>${escapeXml(subtitleText)}</text>`
+          ? `<text x="${(labelOutsideBottom ? 0 : zoomLensCx).toFixed(1)}" y="${subY.toFixed(1)}" text-anchor="middle" fill="${node.inhibited ? '#b91c1c' : subTextColor}" class="mf-label" font-size="${Math.max(8.5, fontSize - 2.5)}" font-weight="500"${node.fontFamily ? ` font-family="${escapeXml(node.fontFamily)}"` : ''}>${escapeXml(subtitleText)}</text>`
           : ''
       }`;
       }

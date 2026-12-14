@@ -246,6 +246,124 @@ export function isMembraneShape(shape?: ShapeKind): boolean {
   );
 }
 
+export function isZoomCalloutShape(shape?: ShapeKind): boolean {
+  return Boolean(
+    shape &&
+      (shape.startsWith('callout-zoom-') || shape.startsWith('callout-pin-'))
+  );
+}
+
+/**
+ * Returns the horizontal center offset (in unflipped local node coordinates) of the main
+ * magnified lens (circle/square) of a zoom callout so optional labels sit centered inside it.
+ */
+export function getZoomCalloutLensCenterX(
+  shape: ShapeKind | undefined,
+  width: number,
+  height: number
+): number {
+  if (!isZoomCalloutShape(shape)) return 0;
+  const hw = width / 2;
+  const hh = height / 2;
+  const pad = Math.min(6, Math.max(2, Math.min(hw, hh) * 0.08));
+  if (
+    shape === 'callout-zoom-circle-circle' ||
+    shape === 'callout-zoom-circle-circle-shaded'
+  ) {
+    const r2 = Math.max(6, Math.min(hh - pad, width * 0.31));
+    return hw - r2 - pad;
+  }
+  if (
+    shape === 'callout-zoom-cone-circle' ||
+    shape === 'callout-zoom-point-circle' ||
+    shape === 'callout-zoom-point-circle-center' ||
+    shape === 'callout-pin-circle' ||
+    shape === 'callout-pin-bent-circle'
+  ) {
+    const r = Math.max(6, Math.min(hh - pad, width * 0.34));
+    return hw - r - pad;
+  }
+  if (shape === 'callout-zoom-point-rounded') {
+    const boxW = Math.max(16, width * 0.62 - pad);
+    return hw - pad - boxW / 2;
+  }
+  // Square / box callouts
+  const boxH = Math.max(12, height - pad * 2);
+  const boxW = Math.min(boxH, Math.max(12, width * 0.56));
+  return hw - pad - boxW / 2;
+}
+
+/**
+ * Exact external tangent points from external point (px, py) to circle (cx, cy, r).
+ */
+function pointToCircleTangents(
+  px: number,
+  py: number,
+  cx: number,
+  cy: number,
+  r: number
+): [[number, number], [number, number]] {
+  const dx = cx - px;
+  const dy = cy - py;
+  const d = Math.hypot(dx, dy);
+  if (d <= r + 0.5) {
+    return [
+      [cx, cy - r],
+      [cx, cy + r],
+    ];
+  }
+  const base = Math.atan2(py - cy, px - cx);
+  const theta = Math.acos(Math.max(-1, Math.min(1, r / d)));
+  const a1 = base - theta;
+  const a2 = base + theta;
+  return [
+    [cx + r * Math.cos(a1), cy + r * Math.sin(a1)],
+    [cx + r * Math.cos(a2), cy + r * Math.sin(a2)],
+  ];
+}
+
+/**
+ * Exact external common tangent segments between circle 1 (x1, y1, r1) and circle 2 (x2, y2, r2).
+ */
+function circleToCircleTangents(
+  x1: number,
+  y1: number,
+  r1: number,
+  x2: number,
+  y2: number,
+  r2: number
+): [[[number, number], [number, number]], [[number, number], [number, number]]] {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const d = Math.hypot(dx, dy);
+  if (d <= Math.abs(r2 - r1) + 0.5) {
+    return [
+      [
+        [x1, y1 - r1],
+        [x2, y2 - r2],
+      ],
+      [
+        [x1, y1 + r1],
+        [x2, y2 + r2],
+      ],
+    ];
+  }
+  const base = Math.atan2(y1 - y2, x1 - x2);
+  const theta = Math.acos(Math.max(-1, Math.min(1, (r2 - r1) / d)));
+  const a1 = base - theta;
+  const a2 = base + theta;
+  return [
+    [
+      [x1 + r1 * Math.cos(a1), y1 + r1 * Math.sin(a1)],
+      [x2 + r2 * Math.cos(a1), y2 + r2 * Math.sin(a1)],
+    ],
+    [
+      [x1 + r1 * Math.cos(a2), y1 + r1 * Math.sin(a2)],
+      [x2 + r2 * Math.cos(a2), y2 + r2 * Math.sin(a2)],
+    ],
+  ];
+}
+
 export function isStrokeOnlyGraphicShape(shape?: ShapeKind): boolean {
   return Boolean(
     shape &&
@@ -261,6 +379,7 @@ export function isComplexVectorShape(shape?: ShapeKind): boolean {
   return Boolean(
     shape &&
       (shape.startsWith('bio-') ||
+        isZoomCalloutShape(shape) ||
         isStrokeOnlyGraphicShape(shape) ||
         shape === 'cloud' ||
         shape === 'cylinder' ||
@@ -298,6 +417,183 @@ export function getComplexShapeSvgMarkup(
   const dashAttr = borderDash ? ` stroke-dasharray="${borderDash}"` : '';
   const baseColor = node.color || '#64748b';
   const lineCol = st === 'none' ? baseColor : st;
+
+  /* ==================== ZOOM CALLOUTS (PIXEL-EXACT, ZERO DISTORTION) ==================== */
+  if (isZoomCalloutShape(node.shape)) {
+    const hw = node.width / 2;
+    const hh = node.height / 2;
+    const pad = Math.min(6, Math.max(2, Math.min(hw, hh) * 0.08));
+    const swPx = Math.max(1.1, strokeW);
+    const defaultRayDash = node.width < 90 ? '2 1.8' : '3.4 2.8';
+    const rayDash = borderDash || defaultRayDash;
+    const coneCol = st === 'none' ? (baseColor === '#ffffff' ? '#6488b5' : baseColor) : st;
+    const lensDashAttr = borderDash ? ` stroke-dasharray="${borderDash}"` : '';
+
+    switch (node.shape) {
+      case 'callout-zoom-cone-circle': {
+        const r = Math.max(6, Math.min(hh - pad, node.width * 0.34));
+        const cx2 = hw - r - pad;
+        const cy2 = 0;
+        const x1 = -hw + pad;
+        const y1 = Math.min(hh - pad, r * 0.94);
+        const [t1, t2] = pointToCircleTangents(x1, y1, cx2, cy2, r);
+        return `<g>
+          <path d="M ${x1.toFixed(1)},${y1.toFixed(1)} L ${t1[0].toFixed(1)},${t1[1].toFixed(1)} A ${r.toFixed(1)},${r.toFixed(1)} 0 0,1 ${t2[0].toFixed(1)},${t2[1].toFixed(1)} Z" fill="${coneCol}" fill-opacity="0.30" stroke="none" />
+          <circle cx="${cx2.toFixed(1)}" cy="${cy2.toFixed(1)}" r="${r.toFixed(1)}" fill="${f}" fill-opacity="${fo}" stroke="${st}" stroke-width="${swPx.toFixed(2)}"${lensDashAttr} pointer-events="all" />
+        </g>`;
+      }
+
+      case 'callout-zoom-point-circle': {
+        const r = Math.max(6, Math.min(hh - pad, node.width * 0.34));
+        const cx2 = hw - r - pad;
+        const cy2 = 0;
+        const x1 = -hw + pad;
+        const y1 = Math.min(hh - pad, r * 0.88);
+        const [t1, t2] = pointToCircleTangents(x1, y1, cx2, cy2, r);
+        return `<g>
+          <line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${t1[0].toFixed(1)}" y2="${t1[1].toFixed(1)}" stroke="${lineCol}" stroke-width="${swPx.toFixed(2)}" stroke-dasharray="${rayDash}" stroke-linecap="round" />
+          <line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${t2[0].toFixed(1)}" y2="${t2[1].toFixed(1)}" stroke="${lineCol}" stroke-width="${swPx.toFixed(2)}" stroke-dasharray="${rayDash}" stroke-linecap="round" />
+          <circle cx="${cx2.toFixed(1)}" cy="${cy2.toFixed(1)}" r="${r.toFixed(1)}" fill="${f}" fill-opacity="${fo}" stroke="${st}" stroke-width="${swPx.toFixed(2)}"${lensDashAttr} pointer-events="all" />
+        </g>`;
+      }
+
+      case 'callout-zoom-point-circle-center': {
+        const r = Math.max(6, Math.min(hh - pad, node.width * 0.34));
+        const cx2 = hw - r - pad;
+        const cy2 = 0;
+        const x1 = -hw + pad;
+        const y1 = 0;
+        const [t1, t2] = pointToCircleTangents(x1, y1, cx2, cy2, r);
+        return `<g>
+          <line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${t1[0].toFixed(1)}" y2="${t1[1].toFixed(1)}" stroke="${lineCol}" stroke-width="${swPx.toFixed(2)}" stroke-dasharray="${rayDash}" stroke-linecap="round" />
+          <line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${t2[0].toFixed(1)}" y2="${t2[1].toFixed(1)}" stroke="${lineCol}" stroke-width="${swPx.toFixed(2)}" stroke-dasharray="${rayDash}" stroke-linecap="round" />
+          <circle cx="${cx2.toFixed(1)}" cy="${cy2.toFixed(1)}" r="${r.toFixed(1)}" fill="${f}" fill-opacity="${fo}" stroke="${st}" stroke-width="${swPx.toFixed(2)}"${lensDashAttr} pointer-events="all" />
+        </g>`;
+      }
+
+      case 'callout-zoom-circle-circle':
+      case 'callout-zoom-circle-circle-shaded': {
+        const r2 = Math.max(6, Math.min(hh - pad, node.width * 0.31));
+        const cx2 = hw - r2 - pad;
+        const cy2 = 0;
+        const r1 = Math.max(4, r2 * 0.36);
+        const cx1 = -hw + r1 + pad;
+        const cy1 = Math.min(hh - r1 - pad, r2 * 0.56);
+        const [[a1, a2], [b1, b2]] = circleToCircleTangents(cx1, cy1, r1, cx2, cy2, r2);
+        const isShaded = node.shape === 'callout-zoom-circle-circle-shaded';
+        const connector = isShaded
+          ? `<path d="M ${a1[0].toFixed(1)},${a1[1].toFixed(1)} L ${a2[0].toFixed(1)},${a2[1].toFixed(1)} A ${r2.toFixed(1)},${r2.toFixed(1)} 0 0,1 ${b2[0].toFixed(1)},${b2[1].toFixed(1)} L ${b1[0].toFixed(1)},${b1[1].toFixed(1)} A ${r1.toFixed(1)},${r1.toFixed(1)} 0 1,1 ${a1[0].toFixed(1)},${a1[1].toFixed(1)} Z" fill="${coneCol}" fill-opacity="0.28" stroke="none" />`
+          : `<line x1="${a1[0].toFixed(1)}" y1="${a1[1].toFixed(1)}" x2="${a2[0].toFixed(1)}" y2="${a2[1].toFixed(1)}" stroke="${lineCol}" stroke-width="${swPx.toFixed(2)}" stroke-dasharray="${rayDash}" stroke-linecap="round" />
+             <line x1="${b1[0].toFixed(1)}" y1="${b1[1].toFixed(1)}" x2="${b2[0].toFixed(1)}" y2="${b2[1].toFixed(1)}" stroke="${lineCol}" stroke-width="${swPx.toFixed(2)}" stroke-dasharray="${rayDash}" stroke-linecap="round" />`;
+        return `<g>
+          ${connector}
+          <circle cx="${cx1.toFixed(1)}" cy="${cy1.toFixed(1)}" r="${r1.toFixed(1)}" fill="none" stroke="${lineCol}" stroke-width="${swPx.toFixed(2)}" pointer-events="all" />
+          <circle cx="${cx2.toFixed(1)}" cy="${cy2.toFixed(1)}" r="${r2.toFixed(1)}" fill="${f}" fill-opacity="${fo}" stroke="${st}" stroke-width="${swPx.toFixed(2)}"${lensDashAttr} pointer-events="all" />
+        </g>`;
+      }
+
+      case 'callout-zoom-cone-square': {
+        const boxH = Math.max(12, node.height - pad * 2);
+        const boxW = Math.min(boxH, Math.max(12, node.width * 0.56));
+        const bx = hw - pad - boxW;
+        const by = -boxH / 2;
+        const x1 = -hw + pad;
+        const rx = node.cornerRadius ?? 0;
+        return `<g>
+          <polygon points="${x1.toFixed(1)},0 ${bx.toFixed(1)},${by.toFixed(1)} ${bx.toFixed(1)},${(by + boxH).toFixed(1)}" fill="${coneCol}" fill-opacity="0.30" stroke="none" />
+          <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${boxW.toFixed(1)}" height="${boxH.toFixed(1)}" rx="${rx}" fill="${f}" fill-opacity="${fo}" stroke="${st}" stroke-width="${swPx.toFixed(2)}"${lensDashAttr} pointer-events="all" />
+        </g>`;
+      }
+
+      case 'callout-zoom-point-square': {
+        const boxH = Math.max(12, node.height - pad * 2);
+        const boxW = Math.min(boxH, Math.max(12, node.width * 0.56));
+        const bx = hw - pad - boxW;
+        const by = -boxH / 2;
+        const x1 = -hw + pad;
+        const rx = node.cornerRadius ?? 0;
+        return `<g>
+          <line x1="${x1.toFixed(1)}" y1="0" x2="${bx.toFixed(1)}" y2="${by.toFixed(1)}" stroke="${lineCol}" stroke-width="${swPx.toFixed(2)}" stroke-dasharray="${rayDash}" stroke-linecap="round" />
+          <line x1="${x1.toFixed(1)}" y1="0" x2="${bx.toFixed(1)}" y2="${(by + boxH).toFixed(1)}" stroke="${lineCol}" stroke-width="${swPx.toFixed(2)}" stroke-dasharray="${rayDash}" stroke-linecap="round" />
+          <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${boxW.toFixed(1)}" height="${boxH.toFixed(1)}" rx="${rx}" fill="${f}" fill-opacity="${fo}" stroke="${st}" stroke-width="${swPx.toFixed(2)}"${lensDashAttr} pointer-events="all" />
+        </g>`;
+      }
+
+      case 'callout-zoom-square-square': {
+        const boxH = Math.max(12, node.height - pad * 2);
+        const boxW = Math.min(boxH, Math.max(12, node.width * 0.56));
+        const bx = hw - pad - boxW;
+        const by = -boxH / 2;
+        const availLeft = Math.max(10, bx - (-hw + pad));
+        const s = Math.max(7, Math.min(boxH * 0.3, availLeft * 0.44));
+        const sx1 = -hw + pad;
+        const sy1 = Math.min(hh - pad - s, boxH * 0.12 - s / 2);
+        const rx = node.cornerRadius ?? 0;
+        return `<g>
+          <line x1="${(sx1 + s).toFixed(1)}" y1="${sy1.toFixed(1)}" x2="${bx.toFixed(1)}" y2="${by.toFixed(1)}" stroke="${lineCol}" stroke-width="${swPx.toFixed(2)}" stroke-dasharray="${rayDash}" stroke-linecap="round" />
+          <line x1="${(sx1 + s).toFixed(1)}" y1="${(sy1 + s).toFixed(1)}" x2="${bx.toFixed(1)}" y2="${(by + boxH).toFixed(1)}" stroke="${lineCol}" stroke-width="${swPx.toFixed(2)}" stroke-dasharray="${rayDash}" stroke-linecap="round" />
+          <rect x="${sx1.toFixed(1)}" y="${sy1.toFixed(1)}" width="${s.toFixed(1)}" height="${s.toFixed(1)}" rx="${Math.min(rx, 2)}" fill="none" stroke="${lineCol}" stroke-width="${swPx.toFixed(2)}" pointer-events="all" />
+          <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${boxW.toFixed(1)}" height="${boxH.toFixed(1)}" rx="${rx}" fill="${f}" fill-opacity="${fo}" stroke="${st}" stroke-width="${swPx.toFixed(2)}"${lensDashAttr} pointer-events="all" />
+        </g>`;
+      }
+
+      case 'callout-zoom-point-rounded': {
+        const boxH = Math.max(12, node.height - pad * 2);
+        const boxW = Math.max(16, node.width * 0.62 - pad);
+        const bx = hw - pad - boxW;
+        const by = -boxH / 2;
+        const x1 = -hw + pad;
+        const rx = Math.min(node.cornerRadius ?? (node.width < 90 ? 4 : 12), boxH * 0.35);
+        const shoulderInset = rx * 0.32;
+        return `<g>
+          <line x1="${x1.toFixed(1)}" y1="0" x2="${(bx + shoulderInset).toFixed(1)}" y2="${(by + shoulderInset).toFixed(1)}" stroke="${lineCol}" stroke-width="${swPx.toFixed(2)}" stroke-dasharray="${rayDash}" stroke-linecap="round" />
+          <line x1="${x1.toFixed(1)}" y1="0" x2="${(bx + shoulderInset).toFixed(1)}" y2="${(by + boxH - shoulderInset).toFixed(1)}" stroke="${lineCol}" stroke-width="${swPx.toFixed(2)}" stroke-dasharray="${rayDash}" stroke-linecap="round" />
+          <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${boxW.toFixed(1)}" height="${boxH.toFixed(1)}" rx="${rx.toFixed(1)}" fill="${f}" fill-opacity="${fo}" stroke="${st}" stroke-width="${swPx.toFixed(2)}"${lensDashAttr} pointer-events="all" />
+        </g>`;
+      }
+
+      case 'callout-pin-circle': {
+        const r = Math.max(6, Math.min(hh - pad, node.width * 0.34));
+        const cx2 = hw - r - pad;
+        const dotR = node.width < 90 ? 2.1 : Math.max(3.2, swPx * 2.1);
+        const x1 = -hw + pad + dotR;
+        return `<g>
+          <line x1="${x1.toFixed(1)}" y1="0" x2="${(cx2 - r).toFixed(1)}" y2="0" stroke="${lineCol}" stroke-width="${swPx.toFixed(2)}"${lensDashAttr} stroke-linecap="round" />
+          <circle cx="${x1.toFixed(1)}" cy="0" r="${dotR.toFixed(1)}" fill="${lineCol}" stroke="none" />
+          <circle cx="${cx2.toFixed(1)}" cy="0" r="${r.toFixed(1)}" fill="${f}" fill-opacity="${fo}" stroke="${st}" stroke-width="${swPx.toFixed(2)}"${lensDashAttr} pointer-events="all" />
+        </g>`;
+      }
+
+      case 'callout-pin-square': {
+        const boxH = Math.max(12, node.height - pad * 2);
+        const boxW = Math.min(boxH, Math.max(12, node.width * 0.56));
+        const bx = hw - pad - boxW;
+        const by = -boxH / 2;
+        const dotR = node.width < 90 ? 2.1 : Math.max(3.2, swPx * 2.1);
+        const x1 = -hw + pad + dotR;
+        const rx = node.cornerRadius ?? 0;
+        return `<g>
+          <line x1="${x1.toFixed(1)}" y1="0" x2="${bx.toFixed(1)}" y2="0" stroke="${lineCol}" stroke-width="${swPx.toFixed(2)}"${lensDashAttr} stroke-linecap="round" />
+          <circle cx="${x1.toFixed(1)}" cy="0" r="${dotR.toFixed(1)}" fill="${lineCol}" stroke="none" />
+          <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${boxW.toFixed(1)}" height="${boxH.toFixed(1)}" rx="${rx}" fill="${f}" fill-opacity="${fo}" stroke="${st}" stroke-width="${swPx.toFixed(2)}"${lensDashAttr} pointer-events="all" />
+        </g>`;
+      }
+
+      case 'callout-pin-bent-circle': {
+        const r = Math.max(6, Math.min(hh - pad, node.width * 0.34));
+        const cx2 = hw - r - pad;
+        const dotR = node.width < 90 ? 2.1 : Math.max(3.2, swPx * 2.1);
+        const x1 = -hw + pad + dotR;
+        const y1 = Math.min(hh - pad - dotR, r * 0.72);
+        const elbowX = x1 + (cx2 - r - x1) * 0.48;
+        return `<g>
+          <polyline points="${x1.toFixed(1)},${y1.toFixed(1)} ${elbowX.toFixed(1)},0 ${(cx2 - r).toFixed(1)},0" fill="none" stroke="${lineCol}" stroke-width="${swPx.toFixed(2)}"${lensDashAttr} stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="${dotR.toFixed(1)}" fill="${lineCol}" stroke="none" />
+          <circle cx="${cx2.toFixed(1)}" cy="0" r="${r.toFixed(1)}" fill="${f}" fill-opacity="${fo}" stroke="${st}" stroke-width="${swPx.toFixed(2)}"${lensDashAttr} pointer-events="all" />
+        </g>`;
+      }
+    }
+  }
 
   let inner = '';
   switch (node.shape) {

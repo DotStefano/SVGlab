@@ -17,9 +17,14 @@ import { parsePdbText } from '../pdbParser';
 import { parseRichTextLine } from '../textFormat';
 import {
   FLUOR_SWATCHES,
+  getComplexShapeSvgMarkup,
   getGlowCssFilter,
   getShadowCssFilter,
+  getZoomCalloutLensCenterX,
+  isComplexVectorShape,
+  isZoomCalloutShape,
 } from '../shapes';
+import { PathwayNode, ShapeKind } from '../../types/pathway';
 import { parseGithubRepoUrl } from '../githubIcons';
 
 describe('Spectrum Parser (IR / NMR / UV-Vis / MS)', () => {
@@ -144,5 +149,44 @@ describe('PDB Parser, Rich Scientific Text & Fluor Glow', () => {
       repo: 'duerrsimon/bioicons',
       subfolder: 'static/icons',
     });
+  });
+
+  it('renders all 12 scientific zoom callout shapes with valid tangent geometry', () => {
+    const callouts: ShapeKind[] = [
+      'callout-zoom-cone-circle',
+      'callout-zoom-point-circle',
+      'callout-zoom-point-circle-center',
+      'callout-zoom-circle-circle',
+      'callout-zoom-circle-circle-shaded',
+      'callout-zoom-cone-square',
+      'callout-zoom-point-square',
+      'callout-zoom-square-square',
+      'callout-zoom-point-rounded',
+      'callout-pin-circle',
+      'callout-pin-square',
+      'callout-pin-bent-circle',
+    ];
+    for (const shape of callouts) {
+      expect(isZoomCalloutShape(shape)).toBe(true);
+      expect(isComplexVectorShape(shape)).toBe(true);
+      const node = {
+        id: `test-${shape}`,
+        kind: 'shape',
+        shape,
+        label: '',
+        x: 0,
+        y: 0,
+        width: 220,
+        height: 132,
+        color: '#ffffff',
+        borderColor: '#334155',
+        step: 1,
+        animation: 'none',
+      } as PathwayNode;
+      const svg = getComplexShapeSvgMarkup(node, '#ffffff', '#334155', 1.6, 1);
+      expect(svg).toContain('<g>');
+      expect(svg).not.toContain('NaN');
+      expect(getZoomCalloutLensCenterX(shape, 220, 132)).toBeGreaterThan(0);
+    }
   });
 });

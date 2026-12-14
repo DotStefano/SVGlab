@@ -92,7 +92,7 @@ import {
   SvgElementEditableStyle,
   updateSvgElementStyle,
 } from '../../utils/exportImportedSvg';
-import { FLUOR_SWATCHES, isMembraneShape } from '../../utils/shapes';
+import { FLUOR_SWATCHES, isMembraneShape, isZoomCalloutShape } from '../../utils/shapes';
 import { SelectionTarget } from './PathwayCanvas';
 import { PowerPointFillEditor } from './PowerPointFillEditor';
 
@@ -1812,6 +1812,20 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
                       <option value="callout">Nota / Bocadillo</option>
                       <option value="cylinder">Cilindro / Canal</option>
                     </optgroup>
+                    <optgroup label="Callouts / Zoom científico">
+                      <option value="callout-zoom-cone-circle">Cono sombreado + Círculo</option>
+                      <option value="callout-zoom-point-circle">Cono punteado + Círculo (diagonal)</option>
+                      <option value="callout-zoom-point-circle-center">Zoom simétrico + Círculo</option>
+                      <option value="callout-zoom-circle-circle">Círculo a Círculo (punteado)</option>
+                      <option value="callout-zoom-circle-circle-shaded">Círculo a Círculo (sombreado)</option>
+                      <option value="callout-zoom-cone-square">Cono sombreado + Cuadrado</option>
+                      <option value="callout-zoom-point-square">Cono punteado + Cuadrado</option>
+                      <option value="callout-zoom-square-square">Cuadrado a Cuadrado (punteado)</option>
+                      <option value="callout-zoom-point-rounded">Zoom punteado + Panel redondeado</option>
+                      <option value="callout-pin-circle">Puntero + Círculo</option>
+                      <option value="callout-pin-square">Puntero + Cuadrado</option>
+                      <option value="callout-pin-bent-circle">Puntero angular + Círculo</option>
+                    </optgroup>
                     <optgroup label="Corchetes, Ciclos y Bifurcaciones">
                       <option value="bracket-square">Corchete [</option>
                       <option value="bracket-round">Paréntesis (</option>
@@ -1883,7 +1897,7 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
                   <input
                     type="range"
                     min={28}
-                    max={360}
+                    max={isZoomCalloutShape(selectedNode.shape) ? 560 : 360}
                     value={selectedNode.width}
                     onChange={(e) =>
                       updateNode(
@@ -1899,7 +1913,7 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
                   <input
                     type="range"
                     min={24}
-                    max={280}
+                    max={isZoomCalloutShape(selectedNode.shape) ? 420 : 280}
                     value={selectedNode.height}
                     onChange={(e) =>
                       updateNode(
@@ -1914,6 +1928,11 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
 
               {(selectedNode.shape === 'rect' ||
                 selectedNode.shape === 'rounded' ||
+                selectedNode.shape === 'callout-zoom-cone-square' ||
+                selectedNode.shape === 'callout-zoom-point-square' ||
+                selectedNode.shape === 'callout-zoom-square-square' ||
+                selectedNode.shape === 'callout-zoom-point-rounded' ||
+                selectedNode.shape === 'callout-pin-square' ||
                 (!selectedNode.shape &&
                   selectedNode.kind !== 'outcome' &&
                   selectedNode.kind !== 'receptor')) && (
