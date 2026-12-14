@@ -1,14 +1,18 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BookmarkPlus,
   Code2,
   Cpu,
   Dna,
+  FolderGit2,
   FolderPlus,
   Layers,
+  Loader2,
   Microscope,
   Plus,
   Radio,
+  RefreshCw,
+  Search,
   Shapes,
   Trash2,
   Upload,
@@ -20,6 +24,16 @@ import {
   PathwayNode,
   ShapeKind,
 } from '../../types/pathway';
+import {
+  fetchGithubIconsCatalog,
+  fetchIconAsDataUrl,
+  getCachedGithubCatalog,
+  getSavedIconsRepo,
+  GithubIconItem,
+  GithubIconsCatalog,
+  parseGithubRepoInput,
+  saveIconsRepo,
+} from '../../utils/githubIcons';
 import {
   getComplexShapeSvgMarkup,
   getShapePolygonPoints,
@@ -291,6 +305,78 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
   const [pasteName, setPasteName] = useState('');
   const [pasteSvgCode, setPasteSvgCode] = useState('');
 
+  // Linked GitHub Icons Repository (default: DotStefano/SVGlab-icons)
+  const [ghRepo, setGhRepo] = useState<string>(() => getSavedIconsRepo());
+  const [ghRepoDraft, setGhRepoDraft] = useState<string>(() => getSavedIconsRepo());
+  const [isEditingGhRepo, setIsEditingGhRepo] = useState(false);
+  const [ghCatalog, setGhCatalog] = useState<GithubIconsCatalog | null>(() =>
+    getCachedGithubCatalog(getSavedIconsRepo())
+  );
+  const [ghSubCat, setGhSubCat] = useState<string>('ALL');
+  const [ghSearch, setGhSearch] = useState('');
+  const [ghLoading, setGhLoading] = useState(false);
+  const [ghInsertingId, setGhInsertingId] = useState<string | null>(null);
+  const [ghError, setGhError] = useState<string | null>(null);
+
+  const loadGithubIcons = useCallback(
+    async (targetRepo: string, force = false) => {
+      setGhLoading(true);
+      setGhError(null);
+      try {
+        const cat = await fetchGithubIconsCatalog(targetRepo, force);
+        setGhCatalog(cat);
+      } catch (err) {
+        setGhError(
+          err instanceof Error
+            ? err.message
+            : 'No se pudo sincronizar el repositorio de iconos.'
+        );
+      } finally {
+        setGhLoading(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (isOpen && activeTab === 'github') {
+      loadGithubIcons(ghRepo, false);
+    }
+  }, [isOpen, activeTab, ghRepo, loadGithubIcons]);
+
+  const filteredGhItems = useMemo(() => {
+    if (!ghCatalog) return [];
+    const q = ghSearch.trim().toLowerCase();
+    return ghCatalog.items.filter((item) => {
+      if (ghSubCat !== 'ALL' && item.category !== ghSubCat) return false;
+      if (q && !item.name.toLowerCase().includes(q) && !item.category.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [ghCatalog, ghSubCat, ghSearch]);
+
+  const handleInsertGithubIcon = async (item: GithubIconItem) => {
+    setGhInsertingId(item.id);
+    try {
+      const dataUrl = await fetchIconAsDataUrl(item.url);
+      onInsertNodePreset({
+        kind: 'shape',
+        shape: 'custom-image',
+        customGraphic: dataUrl,
+        label: item.name,
+        width: 112,
+        height: 96,
+        color: '#ffffff',
+        fillType: 'none',
+        borderStyle: 'none',
+      });
+      onClose();
+    } finally {
+      setGhInsertingId(null);
+    }
+  };
+
   useEffect(() => {
     try {
       localStorage.setItem(ITEMS_STORAGE_KEY, JSON.stringify(customShapes));
@@ -419,8 +505,22 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
           </button>
         </div>
 
-        {/* Category Tabs + Create New Category */}
+        {/* Category Tabs + GitHub Icons Repo + Create New Category */}
         <div className="gallery-tab-bar">
+          <button
+            className={`gh-tab-btn ${activeTab === 'github' ? 'active' : ''}`}
+            onClick={() => setActiveTab('github')}
+            title={`Iconos sincronizados en vivo desde github.com/${ghRepo}`}
+          >
+            <FolderGit2 size={13} />
+            <span>
+              GitHub Icons
+              {ghCatalog && ghCatalog.items.length > 0
+                ? ` (${ghCatalog.items.length})`
+                : ''}
+            </span>
+          </button>
+
           {BUILTIN_TABS.map((t) => {
             const extraCount = customShapes.filter(
               (s) => (s.categoryId || 'basic') === t.id
@@ -495,42 +595,154 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
           )}
         </div>
 
-        {/* Per-Category Manual Add Strip */}
-        <div className="gallery-add-strip">
-          <span className="gallery-add-label">
-            Agregar a <b>{activeTabName}</b>:
-          </span>
+        {/* Per-Category Manual Add Strip (hidden on GitHub live repo tab) */}
+        {activeTab !== 'github' && (
+          <div className="gallery-add-strip">
+            <span className="gallery-add-label">
+              Agregar a <b>{activeTabName}</b>:
+            </span>
 
-          <label className="chip-btn primary-chip gallery-mini-chip">
-            <Upload size={12} />
-            <span>Subir SVG / Imagen</span>
-            <input
-              type="file"
-              accept=".svg,.png,.jpg,.jpeg,.webp,image/*"
-              style={{ display: 'none' }}
-              onChange={handleUploadCustomShape}
-            />
-          </label>
+            <label className="chip-btn primary-chip gallery-mini-chip">
+              <Upload size={12} />
+              <span>Subir SVG / Imagen</span>
+              <input
+                type="file"
+                accept=".svg,.png,.jpg,.jpeg,.webp,image/*"
+                style={{ display: 'none' }}
+                onChange={handleUploadCustomShape}
+              />
+            </label>
 
-          <button
-            className={`chip-btn gallery-mini-chip ${isPastingSvg ? 'active' : ''}`}
-            onClick={() => setIsPastingSvg((v) => !v)}
-          >
-            <Code2 size={12} />
-            <span>Pegar código SVG</span>
-          </button>
-
-          {selectedNode && (
             <button
-              className="chip-btn gallery-mini-chip"
-              onClick={handleSaveSelectedCanvasNode}
-              title={`Guardar "${selectedNode.label.replace('\n', ' ')}" en ${activeTabName}`}
+              className={`chip-btn gallery-mini-chip ${isPastingSvg ? 'active' : ''}`}
+              onClick={() => setIsPastingSvg((v) => !v)}
             >
-              <BookmarkPlus size={12} />
-              <span>Guardar nodo actual</span>
+              <Code2 size={12} />
+              <span>Pegar código SVG</span>
             </button>
-          )}
-        </div>
+
+            {selectedNode && (
+              <button
+                className="chip-btn gallery-mini-chip"
+                onClick={handleSaveSelectedCanvasNode}
+                title={`Guardar "${selectedNode.label.replace('\n', ' ')}" en ${activeTabName}`}
+              >
+                <BookmarkPlus size={12} />
+                <span>Guardar nodo actual</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* GitHub Live Icons Repository Toolbar */}
+        {activeTab === 'github' && (
+          <div className="gh-icons-toolbar">
+            <div className="gh-repo-row">
+              {isEditingGhRepo ? (
+                <div className="gh-repo-edit-inline">
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="DotStefano/SVGlab-icons"
+                    value={ghRepoDraft}
+                    onChange={(e) => setGhRepoDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        const clean = parseGithubRepoInput(ghRepoDraft);
+                        saveIconsRepo(clean);
+                        setGhRepo(clean);
+                        setGhSubCat('ALL');
+                        setIsEditingGhRepo(false);
+                        loadGithubIcons(clean, true);
+                      }
+                      if (e.key === 'Escape') setIsEditingGhRepo(false);
+                    }}
+                  />
+                  <button
+                    className="chip-btn primary-chip gallery-mini-chip"
+                    onClick={() => {
+                      const clean = parseGithubRepoInput(ghRepoDraft);
+                      saveIconsRepo(clean);
+                      setGhRepo(clean);
+                      setGhSubCat('ALL');
+                      setIsEditingGhRepo(false);
+                      loadGithubIcons(clean, true);
+                    }}
+                  >
+                    Conectar
+                  </button>
+                  <button
+                    className="icon-btn"
+                    onClick={() => setIsEditingGhRepo(false)}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              ) : (
+                <div className="gh-repo-badge">
+                  <FolderGit2 size={13} />
+                  <span>
+                    Repo en vivo: <b>{ghRepo}</b>
+                  </span>
+                  <button
+                    className="link-mini-btn"
+                    onClick={() => {
+                      setGhRepoDraft(ghRepo);
+                      setIsEditingGhRepo(true);
+                    }}
+                  >
+                    Cambiar
+                  </button>
+                </div>
+              )}
+
+              <div className="gh-search-wrap">
+                <Search size={12} />
+                <input
+                  type="text"
+                  placeholder="Buscar icono..."
+                  value={ghSearch}
+                  onChange={(e) => setGhSearch(e.target.value)}
+                />
+              </div>
+
+              <button
+                className="chip-btn gallery-mini-chip"
+                disabled={ghLoading}
+                onClick={() => loadGithubIcons(ghRepo, true)}
+                title="Sincronizar nuevos iconos desde GitHub ahora"
+              >
+                <RefreshCw size={12} className={ghLoading ? 'spin-icon' : ''} />
+                <span>Actualizar</span>
+              </button>
+            </div>
+
+            {ghCatalog && ghCatalog.categories.length > 0 && (
+              <div className="gh-subcats-row">
+                <button
+                  className={`gh-subcat-pill ${ghSubCat === 'ALL' ? 'active' : ''}`}
+                  onClick={() => setGhSubCat('ALL')}
+                >
+                  Todos ({ghCatalog.items.length})
+                </button>
+                {ghCatalog.categories.map((cat) => {
+                  const cnt = ghCatalog.items.filter((i) => i.category === cat).length;
+                  return (
+                    <button
+                      key={cat}
+                      className={`gh-subcat-pill ${ghSubCat === cat ? 'active' : ''}`}
+                      onClick={() => setGhSubCat(cat)}
+                    >
+                      {cat} ({cnt})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {ghError && <div className="video-error-box">{ghError}</div>}
+          </div>
+        )}
 
         {/* Optional Inline Paste SVG Form */}
         {isPastingSvg && (
@@ -563,9 +775,58 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
           </div>
         )}
 
-        {/* Shapes Grid (Built-in + User-Added in this Category) */}
+        {/* Shapes Grid (GitHub Repo OR Built-in + User-Added in this Category) */}
         <div className="gallery-grid">
-          {customItemsInTab.map((item) => (
+          {activeTab === 'github' ? (
+            ghLoading && !ghCatalog ? (
+              <div className="gallery-empty">
+                <Loader2 size={20} className="spin-icon" style={{ marginBottom: 6 }} />
+                <p>Sincronizando iconos desde <b>{ghRepo}</b>…</p>
+              </div>
+            ) : filteredGhItems.length === 0 ? (
+              <div className="gallery-empty">
+                <p>
+                  {ghCatalog && ghCatalog.items.length > 0 ? (
+                    'No hay iconos que coincidan con tu búsqueda.'
+                  ) : (
+                    <>
+                      Aún no hay archivos <code>.svg</code> o <code>.png</code> en{' '}
+                      <b>{ghRepo}</b>.<br />
+                      Sube tus iconos organizados en carpetas (ej.{' '}
+                      <code>Receptores/EGFR.svg</code>,{' '}
+                      <code>Celulas/Neurona.svg</code>) y pulsa <b>Actualizar</b>:
+                      cada carpeta aparecerá automáticamente aquí como categoría.
+                    </>
+                  )}
+                </p>
+              </div>
+            ) : (
+              filteredGhItems.map((item) => (
+                <button
+                  key={item.id}
+                  className="gallery-item-card"
+                  disabled={ghInsertingId === item.id}
+                  onClick={() => handleInsertGithubIcon(item)}
+                  title={`${item.category} / ${item.name} (.${item.ext})`}
+                >
+                  {ghInsertingId === item.id ? (
+                    <Loader2 size={22} className="spin-icon" />
+                  ) : (
+                    <img
+                      src={item.url}
+                      alt={item.name}
+                      loading="lazy"
+                      className="gallery-custom-img"
+                    />
+                  )}
+                  <span>{item.name}</span>
+                  <small className="gh-item-cat-tag">{item.category}</small>
+                </button>
+              ))
+            )
+          ) : (
+            <>
+              {customItemsInTab.map((item) => (
             <div key={item.id} className="gallery-item-card custom-card">
               <button
                 className="custom-shape-click"
@@ -666,6 +927,8 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
                 <b>Pegar código SVG</b> o <b>Guardar nodo actual</b> arriba para agregar tus elementos aquí.
               </p>
             </div>
+          )}
+            </>
           )}
         </div>
       </div>

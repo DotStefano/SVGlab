@@ -3982,3 +3982,102 @@ button {
   resize: both;
   outline: none;
 }
+
+/* ==================== GITHUB LIVE ICONS REPO IN GALLERY ==================== */
+.gh-tab-btn {
+  border-color: #93c5fd !important;
+  color: #1e3a8a !important;
+}
+
+.gh-icons-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+}
+
+.gh-repo-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.gh-repo-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.gh-repo-edit-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gh-repo-edit-inline input {
+  width: 210px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  border-radius: 6px;
+  border: 1px solid #93c5fd;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.gh-search-wrap {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  color: var(--text-muted);
+}
+
+.gh-search-wrap input {
+  border: none;
+  outline: none;
+  font-size: 11.5px;
+  width: 135px;
+  background: transparent;
+}
+
+.gh-subcats-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.gh-subcat-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.gh-subcat-pill.active {
+  background: #1e3a8a;
+  color: #ffffff;
+  border-color: #1e3a8a;
+  font-weight: 600;
+}
+
+.gh-item-cat-tag {
+  font-size: 9.5px;
+  color: var(--text-muted);
+  background: #f1f5f9;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
