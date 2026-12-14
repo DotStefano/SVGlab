@@ -5,6 +5,7 @@ import {
   Cpu,
   Dna,
   FolderPlus,
+  Layers,
   Microscope,
   Plus,
   Radio,
@@ -73,6 +74,17 @@ const RECEPTOR_SHAPES: BuiltinShapeEntry[] = [
   { id: 'rec-ab', label: 'Anticuerpo (IgG)', preset: { kind: 'shape', shape: 'bio-antibody', label: 'IgG', width: 84, height: 84, color: '#60a5fa', borderColor: '#1e3a8a' } },
 ];
 
+const MEMBRANE_SHAPES: BuiltinShapeEntry[] = [
+  { id: 'mem-flat', label: 'Bicapa Lipídica (Fluida)', preset: { kind: 'shape', shape: 'bio-membrane-flat', label: 'Bicapa Lipídica', width: 220, height: 68, color: '#e5a957', borderColor: '#9a5b13', membraneFluid: true, membraneFluidSpeed: 1 } },
+  { id: 'mem-curved', label: 'Membrana Curva (Arco)', preset: { kind: 'shape', shape: 'bio-membrane-curved', label: 'Membrana Plasmática', width: 210, height: 82, color: '#e5a957', borderColor: '#9a5b13', membraneFluid: true, membraneFluidSpeed: 1 } },
+  { id: 'mem-circle', label: 'Membrana Circular / Liposoma', preset: { kind: 'shape', shape: 'bio-membrane-circle', label: 'Liposoma', width: 132, height: 132, color: '#e5a957', borderColor: '#9a5b13', membraneFluid: true, membraneFluidSpeed: 1 } },
+  { id: 'mem-invag', label: 'Endocitosis / Invaginación', preset: { kind: 'shape', shape: 'bio-membrane-invagination', label: 'Endocitosis', width: 210, height: 96, color: '#e5a957', borderColor: '#9a5b13', membraneFluid: true, membraneFluidSpeed: 1 } },
+  { id: 'mem-raft', label: 'Balsa Lipídica (Lipid Raft)', preset: { kind: 'shape', shape: 'bio-membrane-raft', label: 'Lipid Raft', width: 220, height: 78, color: '#e5a957', borderColor: '#9a5b13', membraneFluid: true, membraneFluidSpeed: 0.9 } },
+  { id: 'mem-pore', label: 'Bicapa con Canal / Poro', preset: { kind: 'shape', shape: 'bio-membrane-pore', label: 'Poro / Canal', width: 200, height: 86, color: '#e5a957', borderColor: '#9a5b13', membraneFluid: true, membraneFluidSpeed: 1 } },
+  { id: 'mem-phospho', label: 'Fosfolípido (Detalle)', preset: { kind: 'shape', shape: 'bio-phospholipid', label: 'Fosfolípido', width: 64, height: 108, color: '#e5a957', borderColor: '#9a5b13', membraneFluid: true, membraneFluidSpeed: 1 } },
+  { id: 'mem-chol', label: 'Colesterol', preset: { kind: 'shape', shape: 'bio-cholesterol', label: 'Colesterol', width: 88, height: 96, color: '#facc15', borderColor: '#a16207' } },
+];
+
 const CELL_SHAPES: BuiltinShapeEntry[] = [
   { id: 'cell-euk', label: 'Célula Eucariota', preset: { kind: 'shape', shape: 'bio-cell-eukaryote', label: 'Célula', width: 138, height: 112, color: '#dbeafe', borderColor: '#1e40af' } },
   { id: 'cell-bac', label: 'Bacteria (Bacilo)', preset: { kind: 'shape', shape: 'bio-cell-bacteria', label: 'Bacteria', width: 142, height: 76, color: '#bbf7d0', borderColor: '#166534' } },
@@ -112,8 +124,9 @@ const BUILTIN_TABS: {
   entries: BuiltinShapeEntry[];
 }[] = [
   { id: 'basic', label: 'Formas', icon: <Shapes size={13} />, entries: BASIC_SHAPES },
+  { id: 'membranes', label: 'Membranas', icon: <Layers size={13} />, entries: MEMBRANE_SHAPES },
   { id: 'receptors', label: 'Receptores', icon: <Radio size={13} />, entries: RECEPTOR_SHAPES },
-  { id: 'cells', label: 'Células y Organelos', icon: <Microscope size={13} />, entries: CELL_SHAPES },
+  { id: 'cells', label: 'Células', icon: <Microscope size={13} />, entries: CELL_SHAPES },
   { id: 'bio', label: 'Moléculas', icon: <Dna size={13} />, entries: BIO_MOLECULE_SHAPES },
   { id: 'circuit', label: 'Circuitos', icon: <Cpu size={13} />, entries: CIRCUIT_SHAPES },
 ];
@@ -604,7 +617,7 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
             </button>
           ))}
 
-          {activeTab === 'cells' && onInsertCompartmentStyle && (
+          {(activeTab === 'cells' || activeTab === 'membranes') && onInsertCompartmentStyle && (
             <>
               <button
                 className="gallery-item-card"
@@ -613,16 +626,22 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
                   onClose();
                 }}
               >
-                <svg viewBox="0 0 60 36" className="gallery-thumb-svg">
-                  <rect x="2" y="10" width="56" height="16" rx="3" fill="#faeedc" stroke="#d19c53" />
-                  {[8, 18, 28, 38, 48].map((cx) => (
+                <svg viewBox="0 0 64 38" className="gallery-thumb-svg">
+                  <rect x="2" y="10" width="60" height="18" rx="3" fill="#faeedc" stroke="none" />
+                  {[8, 17, 26, 35, 44, 53].map((cx) => (
                     <React.Fragment key={cx}>
-                      <circle cx={cx} cy="10" r="3" fill="#e5a957" />
-                      <circle cx={cx} cy="26" r="3" fill="#e5a957" />
+                      <path d={`M ${cx - 1.5} 12 C ${cx - 2.5} 15 ${cx - 0.5} 17 ${cx - 1.2} 18.5`} fill="none" stroke="#b4782e" strokeWidth="1" />
+                      <path d={`M ${cx + 1.5} 12 C ${cx + 2.5} 15 ${cx + 0.5} 17 ${cx + 1.5} 18.5`} fill="none" stroke="#b4782e" strokeWidth="1" />
+                      <path d={`M ${cx - 1.5} 26 C ${cx - 2.5} 23 ${cx - 0.5} 21 ${cx - 1.2} 19.5`} fill="none" stroke="#b4782e" strokeWidth="1" />
+                      <path d={`M ${cx + 1.5} 26 C ${cx + 2.5} 23 ${cx + 0.5} 21 ${cx + 1.5} 19.5`} fill="none" stroke="#b4782e" strokeWidth="1" />
+                      <circle cx={cx} cy="9.5" r="3.2" fill="#e5a957" stroke="#9a5b13" strokeWidth="0.7" />
+                      <circle cx={cx - 1} cy="8.5" r="0.9" fill="#ffffff" fillOpacity="0.6" />
+                      <circle cx={cx} cy="28.5" r="3.2" fill="#e5a957" stroke="#9a5b13" strokeWidth="0.7" />
+                      <circle cx={cx - 1} cy="27.5" r="0.9" fill="#ffffff" fillOpacity="0.6" />
                     </React.Fragment>
                   ))}
                 </svg>
-                <span>Bicapa lipídica (zona)</span>
+                <span>Bicapa Lipídica (zona fluida)</span>
               </button>
               <button
                 className="gallery-item-card"

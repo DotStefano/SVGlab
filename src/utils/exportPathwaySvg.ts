@@ -33,6 +33,10 @@ import {
   isCircuitShape,
   isComplexVectorShape,
 } from './shapes';
+import {
+  getTextDecorationString,
+  renderRichLineSvgInner,
+} from './textFormat';
 
 function escapeXml(str: string): string {
   return str
@@ -59,17 +63,23 @@ function renderMultilineTextSvg(
   yCenterOffset: number,
   xOffset = 0,
   fontFamily?: string,
-  fontStyle = 'normal'
+  fontStyle = 'normal',
+  align: 'left' | 'center' | 'right' = 'center',
+  lineHeightMult = 1.24,
+  textDecoration?: string
 ): string {
   const lines = text.split('\n');
-  const lineHeight = fontSize * 1.24;
+  const lineHeight = fontSize * lineHeightMult;
   const startY = yCenterOffset - ((lines.length - 1) * lineHeight) / 2;
   const ffAttr = fontFamily ? ` font-family="${escapeXml(fontFamily)}"` : '';
   const fsAttr = fontStyle !== 'normal' ? ` font-style="${fontStyle}"` : '';
+  const tdAttr = textDecoration ? ` text-decoration="${textDecoration}"` : '';
+  const anchor =
+    align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle';
   return lines
     .map(
       (line, i) =>
-        `<text x="${xOffset.toFixed(1)}" y="${(startY + i * lineHeight).toFixed(1)}" text-anchor="middle" fill="${fill}" class="mf-label" font-size="${fontSize}" font-weight="${fontWeight}"${ffAttr}${fsAttr}>${escapeXml(line)}</text>`
+        `<text x="${xOffset.toFixed(1)}" y="${(startY + i * lineHeight).toFixed(1)}" text-anchor="${anchor}" fill="${fill}" class="mf-label" font-size="${fontSize}" font-weight="${fontWeight}"${ffAttr}${fsAttr}${tdAttr}>${renderRichLineSvgInner(line, fontSize)}</text>`
     )
     .join('');
 }
@@ -464,6 +474,21 @@ export function buildStandalonePathwaySvg(
       0%, 72% { opacity: 1; transform: scale(1); }
       100% { opacity: 0; transform: scale(0.42); }
     }
+    @keyframes lipidBob0 {
+      0%, 100% { transform: translate(0px, 0px); }
+      50% { transform: translate(1.4px, -1.5px); }
+    }
+    @keyframes lipidBob1 {
+      0%, 100% { transform: translate(0px, -1px); }
+      50% { transform: translate(-1.3px, 1.3px); }
+    }
+    @keyframes lipidBob2 {
+      0%, 100% { transform: translate(0.9px, 1px); }
+      50% { transform: translate(-1px, -1.4px); }
+    }
+    .lipid-unit-bob-0 { animation: lipidBob0 2.6s ease-in-out infinite; }
+    .lipid-unit-bob-1 { animation: lipidBob1 2.8s ease-in-out infinite; }
+    .lipid-unit-bob-2 { animation: lipidBob2 2.4s ease-in-out infinite; }
     .mf-anim-pulse { transform-box: fill-box; transform-origin: center; animation: mfPulse 2.6s ease-in-out infinite; }
     .mf-anim-highlight { animation: mfHighlight 2.6s ease-in-out infinite; }
     .mf-anim-float { transform-box: fill-box; transform-origin: center; animation: mfFloat 3s ease-in-out infinite; }
@@ -718,6 +743,20 @@ export function buildStandalonePathwaySvg(
             ? 16
             : 13;
 
+        const textAlign = labelOutsideBottom ? 'center' : node.textAlign || 'center';
+        const textX =
+          labelOutsideBottom
+            ? 0
+            : textAlign === 'left'
+            ? -hw + 8
+            : textAlign === 'right'
+            ? hw - 8
+            : 0;
+        const textDec = getTextDecorationString(
+          node.textUnderline,
+          node.textStrikethrough
+        );
+
         bodySvg = `
       <g${tfAttr}${filterAttr}>${shapeSvg}</g>
       ${renderMultilineTextSvg(
@@ -726,9 +765,12 @@ export function buildStandalonePathwaySvg(
         fontSize,
         fontWeight,
         textY,
-        0,
+        textX,
         node.fontFamily,
-        fontStyle
+        fontStyle,
+        textAlign,
+        node.lineHeight ?? 1.24,
+        textDec
       )}
       ${
         subtitleText
@@ -898,14 +940,28 @@ export function buildStandalonePathwaySvg(
       <stop offset="0%" stop-color="${comp.color || '#f7efe5'}" stop-opacity="0.85" />
       <stop offset="100%" stop-color="${fadeEnd}" stop-opacity="0.35" />
     </linearGradient>
-    <pattern id="mfLipid-${ck}" x="0" y="0" width="12" height="36" patternUnits="userSpaceOnUse">
-      <rect x="0" y="5" width="12" height="26" fill="${headColor}" fill-opacity="0.22" />
-      <line x1="4.5" y1="7" x2="4.5" y2="17" stroke="${headColor}" stroke-width="1" opacity="0.7" />
-      <line x1="7.5" y1="7" x2="7.5" y2="17" stroke="${headColor}" stroke-width="1" opacity="0.7" />
-      <line x1="4.5" y1="19" x2="4.5" y2="29" stroke="${headColor}" stroke-width="1" opacity="0.7" />
-      <line x1="7.5" y1="19" x2="7.5" y2="29" stroke="${headColor}" stroke-width="1" opacity="0.7" />
-      <circle cx="6" cy="4.5" r="3.8" fill="${headColor}" stroke="${headStroke}" stroke-width="0.7" />
-      <circle cx="6" cy="31.5" r="3.8" fill="${headColor}" stroke="${headStroke}" stroke-width="0.7" />
+    <pattern id="mfLipid-${ck}" x="0" y="0" width="36" height="38" patternUnits="userSpaceOnUse">
+      <rect x="0" y="5" width="36" height="28" fill="${headColor}" fill-opacity="0.18" />
+      ${[6, 18, 30]
+        .map((cx, i) => {
+          const fluidDur = (
+            2.6 / Math.max(0.25, (comp.membraneFluidSpeed ?? 1) * globalSpeed)
+          ).toFixed(2);
+          const clsAttr = comp.membraneFluid
+            ? ` class="lipid-unit-bob-${i}" style="animation-duration:${fluidDur}s"`
+            : '';
+          return `<g${clsAttr}>
+        <path d="M ${cx - 1.6} 8 C ${cx - 3.2} 12 ${cx - 0.4} 15 ${cx - 1.5} 18.2" fill="none" stroke="${headStroke}" stroke-width="1.05" stroke-linecap="round" opacity="0.72" />
+        <path d="M ${cx + 1.6} 8 C ${cx + 3.4} 12.5 ${cx + 0.3} 15 ${cx + 2.1} 18.2" fill="none" stroke="${headStroke}" stroke-width="1.05" stroke-linecap="round" opacity="0.72" />
+        <path d="M ${cx - 1.6} 30 C ${cx - 3.2} 26 ${cx - 0.4} 23 ${cx - 1.5} 19.8" fill="none" stroke="${headStroke}" stroke-width="1.05" stroke-linecap="round" opacity="0.72" />
+        <path d="M ${cx + 1.6} 30 C ${cx + 3.4} 25.5 ${cx + 0.3} 23 ${cx + 2.1} 19.8" fill="none" stroke="${headStroke}" stroke-width="1.05" stroke-linecap="round" opacity="0.72" />
+        <circle cx="${cx}" cy="5.2" r="4.1" fill="${headColor}" stroke="${headStroke}" stroke-width="0.75" />
+        <circle cx="${cx - 1.2}" cy="4" r="1.15" fill="#ffffff" fill-opacity="0.58" />
+        <circle cx="${cx}" cy="32.8" r="4.1" fill="${headColor}" stroke="${headStroke}" stroke-width="0.75" />
+        <circle cx="${cx - 1.2}" cy="31.6" r="1.15" fill="#ffffff" fill-opacity="0.58" />
+      </g>`;
+        })
+        .join('')}
     </pattern>`;
     })
     .join('');

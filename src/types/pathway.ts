@@ -78,6 +78,14 @@ export type ShapeKind =
   | 'bio-dna'
   | 'bio-ribosome'
   | 'bio-virus'
+  | 'bio-membrane-flat'
+  | 'bio-membrane-curved'
+  | 'bio-membrane-circle'
+  | 'bio-membrane-invagination'
+  | 'bio-membrane-raft'
+  | 'bio-membrane-pore'
+  | 'bio-phospholipid'
+  | 'bio-cholesterol'
   | 'circuit-battery'
   | 'circuit-resistor'
   | 'circuit-capacitor'
@@ -228,6 +236,13 @@ export interface PathwayNode extends FillStyleProps {
   fontSize?: number;
   fontWeight?: 'normal' | 'semibold' | 'bold';
   fontStyle?: 'normal' | 'italic';
+  textAlign?: 'left' | 'center' | 'right';
+  textUnderline?: boolean;
+  textStrikethrough?: boolean;
+  lineHeight?: number;
+  /** Fluid phospholipid animation for membrane shapes */
+  membraneFluid?: boolean;
+  membraneFluidSpeed?: number;
   /** Static post-translational modification badge docked to node corner */
   ptm?: PtmBadge;
   /** Dynamic animated molecular transformation (phosphorylation, methylation, dimerization, etc.) */
@@ -337,6 +352,10 @@ export interface Compartment extends FillStyleProps {
   height: number;
   style?: CompartmentStyle;
   dashed?: boolean;
+  /** Enables gentle fluid mosaic phospholipid oscillation when style === 'membrane' */
+  membraneFluid?: boolean;
+  /** Fluid oscillation speed multiplier (0.3 to 2.5, default 1) */
+  membraneFluidSpeed?: number;
 }
 
 export interface ImportedSvgLayer {

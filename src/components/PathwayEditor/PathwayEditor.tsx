@@ -457,31 +457,18 @@ export const PathwayEditor: React.FC = () => {
     insertOffsetRef.current += 1;
     const maxSt = Math.max(1, ...project.nodes.map((n) => n.step || 1));
     const newNode: PathwayNode = {
+      ...preset,
       id: `node-${Date.now()}`,
       kind: preset.kind || 'shape',
       shape: preset.shape || 'rounded',
-      customGraphic: preset.customGraphic,
       label: preset.label ?? 'Figura',
-      subtitle: preset.subtitle,
       x: Math.round(project.canvasWidth / 2 + offset - 40),
       y: Math.round(project.canvasHeight / 2 + offset - 30),
       width: preset.width || 120,
       height: preset.height || 64,
       color: preset.color || '#c7e3f4',
-      fillType: preset.fillType,
-      borderColor: preset.borderColor,
-      borderStyle: preset.borderStyle,
-      shadowKind: preset.shadowKind,
-      shadowColor: preset.shadowColor,
-      shadowBlur: preset.shadowBlur,
-      ptm: preset.ptm,
-      activity: preset.activity,
-      role: preset.role,
-      vectorTrajectory: preset.vectorTrajectory,
-      vectorInteraction: preset.vectorInteraction,
-      vectorCount: preset.vectorCount,
       step: maxSt,
-      animation: 'none',
+      animation: preset.animation || 'none',
     };
     handleChangeProject(
       (prev) => ({ ...prev, nodes: [...prev.nodes, newNode] }),
@@ -512,9 +499,11 @@ export const PathwayEditor: React.FC = () => {
             x: 80,
             y: 120,
             width: Math.min(960, project.canvasWidth - 160),
-            height: 36,
+            height: 38,
             color: '#e5a957',
             style: 'membrane',
+            membraneFluid: true,
+            membraneFluidSpeed: 1,
           }
         : style === 'mitochondria'
         ? {

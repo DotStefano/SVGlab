@@ -29,6 +29,11 @@ create table if not exists public.svglab_library (
 alter table public.svglab_projects enable row level security;
 alter table public.svglab_library enable row level security;
 
+-- Permisos de tabla para usuarios autenticados (RLS restringe cada fila por auth.uid())
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table public.svglab_projects to authenticated;
+grant select, insert, update, delete on table public.svglab_library to authenticated;
+
 -- Políticas para svglab_projects
 drop policy if exists "svglab_projects_select_own" on public.svglab_projects;
 create policy "svglab_projects_select_own"

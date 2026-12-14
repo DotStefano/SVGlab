@@ -48,6 +48,10 @@ import {
   isCircuitShape,
   isComplexVectorShape,
 } from '../../utils/shapes';
+import {
+  getTextDecorationString,
+  parseRichTextLine,
+} from '../../utils/textFormat';
 import { CanvasRulers } from './CanvasRulers';
 import { ImportedSvgLayerNode } from './ImportedSvgLayerNode';
 
@@ -150,6 +154,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
   const [stageSize, setStageSize] = useState({ w: 900, h: 650 });
   const [isDragOverFile, setIsDragOverFile] = useState(false);
   const [isSizePopoverOpen, setIsSizePopoverOpen] = useState(false);
+  const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
 
   const [connectSourceId, setConnectSourceId] = useState<string | null>(null);
   const [cursorWorld, setCursorWorld] = useState<{ x: number; y: number } | null>(null);
@@ -1156,17 +1161,98 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
                   id={`liveLipid-${ck}`}
                   x="0"
                   y="0"
-                  width="12"
-                  height="36"
+                  width="36"
+                  height="38"
                   patternUnits="userSpaceOnUse"
                 >
-                  <rect x="0" y="5" width="12" height="26" fill={headColor} fillOpacity={0.22} />
-                  <line x1="4.5" y1="7" x2="4.5" y2="17" stroke={headColor} strokeWidth="1" opacity="0.7" />
-                  <line x1="7.5" y1="7" x2="7.5" y2="17" stroke={headColor} strokeWidth="1" opacity="0.7" />
-                  <line x1="4.5" y1="19" x2="4.5" y2="29" stroke={headColor} strokeWidth="1" opacity="0.7" />
-                  <line x1="7.5" y1="19" x2="7.5" y2="29" stroke={headColor} strokeWidth="1" opacity="0.7" />
-                  <circle cx="6" cy="4.5" r="3.8" fill={headColor} stroke={headStroke} strokeWidth="0.7" />
-                  <circle cx="6" cy="31.5" r="3.8" fill={headColor} stroke={headStroke} strokeWidth="0.7" />
+                  <rect x="0" y="5" width="36" height="28" fill={headColor} fillOpacity={0.18} />
+                  {[6, 18, 30].map((cx, i) => {
+                    const fluidDur = (
+                      2.6 /
+                      Math.max(0.25, (comp.membraneFluidSpeed ?? 1) * globalSpeed)
+                    ).toFixed(2);
+                    const cls =
+                      comp.membraneFluid && isPlaying
+                        ? `lipid-unit-bob-${i}`
+                        : '';
+                    return (
+                      <g
+                        key={i}
+                        className={cls}
+                        style={
+                          comp.membraneFluid
+                            ? {
+                                animationDuration: `${fluidDur}s`,
+                                animationPlayState: playState,
+                              }
+                            : undefined
+                        }
+                      >
+                        <path
+                          d={`M ${cx - 1.6} 8 C ${cx - 3.2} 12 ${cx - 0.4} 15 ${cx - 1.5} 18.2`}
+                          fill="none"
+                          stroke={headStroke}
+                          strokeWidth="1.05"
+                          strokeLinecap="round"
+                          opacity="0.72"
+                        />
+                        <path
+                          d={`M ${cx + 1.6} 8 C ${cx + 3.4} 12.5 ${cx + 0.3} 15 ${cx + 2.1} 18.2`}
+                          fill="none"
+                          stroke={headStroke}
+                          strokeWidth="1.05"
+                          strokeLinecap="round"
+                          opacity="0.72"
+                        />
+                        <path
+                          d={`M ${cx - 1.6} 30 C ${cx - 3.2} 26 ${cx - 0.4} 23 ${cx - 1.5} 19.8`}
+                          fill="none"
+                          stroke={headStroke}
+                          strokeWidth="1.05"
+                          strokeLinecap="round"
+                          opacity="0.72"
+                        />
+                        <path
+                          d={`M ${cx + 1.6} 30 C ${cx + 3.4} 25.5 ${cx + 0.3} 23 ${cx + 2.1} 19.8`}
+                          fill="none"
+                          stroke={headStroke}
+                          strokeWidth="1.05"
+                          strokeLinecap="round"
+                          opacity="0.72"
+                        />
+                        <circle
+                          cx={cx}
+                          cy="5.2"
+                          r="4.1"
+                          fill={headColor}
+                          stroke={headStroke}
+                          strokeWidth="0.75"
+                        />
+                        <circle
+                          cx={cx - 1.2}
+                          cy="4"
+                          r="1.15"
+                          fill="#ffffff"
+                          fillOpacity="0.58"
+                        />
+                        <circle
+                          cx={cx}
+                          cy="32.8"
+                          r="4.1"
+                          fill={headColor}
+                          stroke={headStroke}
+                          strokeWidth="0.75"
+                        />
+                        <circle
+                          cx={cx - 1.2}
+                          cy="31.6"
+                          r="1.15"
+                          fill="#ffffff"
+                          fillOpacity="0.58"
+                        />
+                      </g>
+                    );
+                  })}
                 </pattern>
               </React.Fragment>
             );
@@ -1858,9 +1944,28 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
             const labelLines = node.label.split('\n');
             const fontSize =
               node.fontSize || (node.kind === 'outcome' ? 11.5 : 12);
-            const lineHeight = fontSize * 1.24;
+            const lineHeight = fontSize * (node.lineHeight ?? 1.24);
             const labelStartY =
               (subtitleText ? -3 : 3.5) - ((labelLines.length - 1) * lineHeight) / 2;
+            const textAlign = node.textAlign || 'center';
+            const textAnchor =
+              textAlign === 'left'
+                ? 'start'
+                : textAlign === 'right'
+                ? 'end'
+                : 'middle';
+            const textX =
+              labelOutsideBottom
+                ? 0
+                : textAlign === 'left'
+                ? -hw + 8
+                : textAlign === 'right'
+                ? hw - 8
+                : 0;
+            const textDecoration = getTextDecorationString(
+              node.textUnderline,
+              node.textStrikethrough
+            );
 
             const rightFill = node.partnerColor || node.color;
             const rightBorder = darkenHex(rightFill, 0.72);
@@ -1877,6 +1982,12 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
                   transition: 'opacity 0.26s ease',
                 }}
                 onPointerDown={(e) => handleNodePointerDown(e, node)}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  if (!isAddTool && !isConnectTool) {
+                    setEditingNodeId(node.id);
+                  }
+                }}
               >
                 <g
                   className={animClass}
@@ -2244,26 +2355,58 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
                         )}
                       </g>
 
-                      {labelLines.map((line, i) => (
-                        <text
-                          key={i}
-                          x={0}
-                          y={
-                            labelOutsideBottom
-                              ? hh + 14 + i * lineHeight
-                              : labelStartY + i * lineHeight
-                          }
-                          textAnchor="middle"
-                          fill={textColor}
-                          fontSize={fontSize}
-                          fontWeight={nodeFontWeight}
-                          fontStyle={nodeFontStyle}
-                          fontFamily={nodeFontFamily}
-                          style={{ userSelect: 'none', pointerEvents: 'none' }}
-                        >
-                          {line}
-                        </text>
-                      ))}
+                      {editingNodeId !== node.id &&
+                        labelLines.map((line, i) => {
+                          const runs = parseRichTextLine(line);
+                          return (
+                            <text
+                              key={i}
+                              x={textX}
+                              y={
+                                labelOutsideBottom
+                                  ? hh + 14 + i * lineHeight
+                                  : labelStartY + i * lineHeight
+                              }
+                              textAnchor={labelOutsideBottom ? 'middle' : textAnchor}
+                              fill={textColor}
+                              fontSize={fontSize}
+                              fontWeight={nodeFontWeight}
+                              fontStyle={nodeFontStyle}
+                              fontFamily={nodeFontFamily}
+                              textDecoration={textDecoration}
+                              style={{ userSelect: 'none', pointerEvents: 'none' }}
+                            >
+                              {runs.map((run, rIdx) =>
+                                run.script === 'normal' ? (
+                                  <React.Fragment key={rIdx}>{run.text}</React.Fragment>
+                                ) : (
+                                  <React.Fragment key={rIdx}>
+                                    <tspan
+                                      fontSize={fontSize * 0.72}
+                                      dy={
+                                        run.script === 'sub'
+                                          ? fontSize * 0.25
+                                          : -fontSize * 0.34
+                                      }
+                                    >
+                                      {run.text}
+                                    </tspan>
+                                    <tspan
+                                      fontSize={fontSize}
+                                      dy={
+                                        run.script === 'sub'
+                                          ? -fontSize * 0.25
+                                          : fontSize * 0.34
+                                      }
+                                    >
+                                      {'\u200B'}
+                                    </tspan>
+                                  </React.Fragment>
+                                )
+                              )}
+                            </text>
+                          );
+                        })}
                       {subtitleText && (
                         <text
                           x={0}
@@ -2890,6 +3033,56 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
           )}
         </g>
       </svg>
+
+      {/* INLINE DOUBLE-CLICK TEXT EDITOR OVERLAY */}
+      {editingNodeId &&
+        (() => {
+          const edNode = nodeMap.get(editingNodeId);
+          if (!edNode) return null;
+          const leftPx = pan.x + (edNode.x - edNode.width / 2) * zoom;
+          const topPx = pan.y + (edNode.y - edNode.height / 2) * zoom;
+          const wPx = Math.max(120, edNode.width * zoom);
+          const hPx = Math.max(36, edNode.height * zoom);
+          return (
+            <textarea
+              className="inline-canvas-editor"
+              autoFocus
+              value={edNode.label}
+              style={{
+                left: `${leftPx}px`,
+                top: `${topPx}px`,
+                width: `${wPx}px`,
+                minHeight: `${hPx}px`,
+                fontSize: `${Math.max(11, (edNode.fontSize || 12) * zoom)}px`,
+                textAlign: edNode.textAlign || 'center',
+                fontFamily: edNode.fontFamily || defaultFont,
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onChange={(e) =>
+                onChangeProject(
+                  (prev) => ({
+                    ...prev,
+                    nodes: prev.nodes.map((n) =>
+                      n.id === edNode.id ? { ...n, label: e.target.value } : n
+                    ),
+                  }),
+                  false
+                )
+              }
+              onBlur={() => {
+                onChangeProject((prev) => ({ ...prev }), true);
+                setEditingNodeId(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) {
+                  e.preventDefault();
+                  onChangeProject((prev) => ({ ...prev }), true);
+                  setEditingNodeId(null);
+                }
+              }}
+            />
+          );
+        })()}
 
       {/* OPTIONAL RULERS OVERLAY */}
       {showRulers && (

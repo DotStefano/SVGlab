@@ -239,6 +239,13 @@ export function isBioVectorShape(shape?: ShapeKind): boolean {
   return Boolean(shape && shape.startsWith('bio-'));
 }
 
+export function isMembraneShape(shape?: ShapeKind): boolean {
+  return Boolean(
+    shape &&
+      (shape.startsWith('bio-membrane-') || shape === 'bio-phospholipid')
+  );
+}
+
 export function isStrokeOnlyGraphicShape(shape?: ShapeKind): boolean {
   return Boolean(
     shape &&
@@ -568,6 +575,230 @@ export function getComplexShapeSvgMarkup(
         ${spikes}
         <circle cx="0" cy="0" r="29" fill="${f}" fill-opacity="${fo}" stroke="${st}" stroke-width="${sw + 0.4}" />
         <polygon points="0,-19 16,-9 16,9 0,19 -16,9 -16,-9" fill="#ffffff" fill-opacity="0.28" stroke="${st}" stroke-width="${sw * 0.75}" />`;
+      break;
+    }
+
+    /* ==================== CELL MEMBRANES & PHOSPHOLIPIDS ==================== */
+    case 'bio-membrane-flat': {
+      const fluid = Boolean(node.membraneFluid);
+      const dur = (2.6 / Math.max(0.25, node.membraneFluidSpeed || 1)).toFixed(2);
+      const headFill = f === 'none' ? '#e5a957' : f;
+      const tailCol = st === 'none' ? '#b4782e' : st;
+      const units = Array.from({ length: 11 })
+        .map((_, i) => {
+          const x = -45 + i * 9;
+          const cls = fluid ? `class="lipid-unit-bob-${i % 3}" style="animation-duration:${dur}s"` : '';
+          return `<g ${cls}>
+            <path d="M ${(x - 1.5).toFixed(1)} -22 C ${(x - 2.6).toFixed(1)} -14 ${(x - 0.4).toFixed(1)} -9 ${(x - 1.4).toFixed(1)} -3" fill="none" stroke="${tailCol}" stroke-width="1.25" stroke-linecap="round" opacity="0.8" />
+            <path d="M ${(x + 1.5).toFixed(1)} -22 C ${(x + 2.8).toFixed(1)} -15 ${(x + 0.3).toFixed(1)} -9 ${(x + 2.0).toFixed(1)} -3" fill="none" stroke="${tailCol}" stroke-width="1.25" stroke-linecap="round" opacity="0.8" />
+            <path d="M ${(x - 1.5).toFixed(1)} 22 C ${(x - 2.6).toFixed(1)} 14 ${(x - 0.4).toFixed(1)} 9 ${(x - 1.4).toFixed(1)} 3" fill="none" stroke="${tailCol}" stroke-width="1.25" stroke-linecap="round" opacity="0.8" />
+            <path d="M ${(x + 1.5).toFixed(1)} 22 C ${(x + 2.8).toFixed(1)} 15 ${(x + 0.3).toFixed(1)} 9 ${(x + 2.0).toFixed(1)} 3" fill="none" stroke="${tailCol}" stroke-width="1.25" stroke-linecap="round" opacity="0.8" />
+            <circle cx="${x.toFixed(1)}" cy="-26" r="4.1" fill="${headFill}" fill-opacity="${fo}" stroke="${tailCol}" stroke-width="0.9" />
+            <circle cx="${(x - 1.2).toFixed(1)}" cy="-27.3" r="1.2" fill="#ffffff" fill-opacity="0.55" />
+            <circle cx="${x.toFixed(1)}" cy="26" r="4.1" fill="${headFill}" fill-opacity="${fo}" stroke="${tailCol}" stroke-width="0.9" />
+            <circle cx="${(x - 1.2).toFixed(1)}" cy="24.7" r="1.2" fill="#ffffff" fill-opacity="0.55" />
+          </g>`;
+        })
+        .join('');
+      inner = `<rect x="-49" y="-23" width="98" height="46" rx="4" fill="${baseColor}" fill-opacity="0.16" />${units}`;
+      break;
+    }
+
+    case 'bio-membrane-curved': {
+      const fluid = Boolean(node.membraneFluid);
+      const dur = (2.6 / Math.max(0.25, node.membraneFluidSpeed || 1)).toFixed(2);
+      const headFill = f === 'none' ? '#e5a957' : f;
+      const tailCol = st === 'none' ? '#b4782e' : st;
+      const cx = 0;
+      const cy = 62;
+      const rOut = 88;
+      const rIn = 64;
+      const count = 13;
+      const units = Array.from({ length: count })
+        .map((_, i) => {
+          const deg = -126 + (i / (count - 1)) * 72;
+          const rad = (deg * Math.PI) / 180;
+          const ox = cx + Math.cos(rad) * rOut;
+          const oy = cy + Math.sin(rad) * rOut;
+          const ix = cx + Math.cos(rad) * rIn;
+          const iy = cy + Math.sin(rad) * rIn;
+          const mx1 = cx + Math.cos(rad) * ((rOut + rIn) / 2 + 1.5);
+          const my1 = cy + Math.sin(rad) * ((rOut + rIn) / 2 + 1.5);
+          const mx2 = cx + Math.cos(rad) * ((rOut + rIn) / 2 - 1.5);
+          const my2 = cy + Math.sin(rad) * ((rOut + rIn) / 2 - 1.5);
+          const tx = -Math.sin(rad) * 1.5;
+          const ty = Math.cos(rad) * 1.5;
+          const cls = fluid ? `class="lipid-unit-bob-${i % 3}" style="animation-duration:${dur}s"` : '';
+          return `<g ${cls}>
+            <line x1="${(ox - tx).toFixed(1)}" y1="${(oy - ty).toFixed(1)}" x2="${(mx1 - tx).toFixed(1)}" y2="${(my1 - ty).toFixed(1)}" stroke="${tailCol}" stroke-width="1.15" opacity="0.8" />
+            <line x1="${(ox + tx).toFixed(1)}" y1="${(oy + ty).toFixed(1)}" x2="${(mx1 + tx).toFixed(1)}" y2="${(my1 + ty).toFixed(1)}" stroke="${tailCol}" stroke-width="1.15" opacity="0.8" />
+            <line x1="${(ix - tx).toFixed(1)}" y1="${(iy - ty).toFixed(1)}" x2="${(mx2 - tx).toFixed(1)}" y2="${(my2 - ty).toFixed(1)}" stroke="${tailCol}" stroke-width="1.15" opacity="0.8" />
+            <line x1="${(ix + tx).toFixed(1)}" y1="${(iy + ty).toFixed(1)}" x2="${(mx2 + tx).toFixed(1)}" y2="${(my2 + ty).toFixed(1)}" stroke="${tailCol}" stroke-width="1.15" opacity="0.8" />
+            <circle cx="${ox.toFixed(1)}" cy="${oy.toFixed(1)}" r="3.7" fill="${headFill}" fill-opacity="${fo}" stroke="${tailCol}" stroke-width="0.85" />
+            <circle cx="${ix.toFixed(1)}" cy="${iy.toFixed(1)}" r="3.4" fill="${headFill}" fill-opacity="${fo}" stroke="${tailCol}" stroke-width="0.85" />
+          </g>`;
+        })
+        .join('');
+      inner = units;
+      break;
+    }
+
+    case 'bio-membrane-circle': {
+      const fluid = Boolean(node.membraneFluid);
+      const dur = (2.8 / Math.max(0.25, node.membraneFluidSpeed || 1)).toFixed(2);
+      const headFill = f === 'none' ? '#e5a957' : f;
+      const tailCol = st === 'none' ? '#b4782e' : st;
+      const rOut = 44;
+      const rIn = 31;
+      const count = 24;
+      const units = Array.from({ length: count })
+        .map((_, i) => {
+          const rad = (i * 2 * Math.PI) / count;
+          const ox = Math.cos(rad) * rOut;
+          const oy = Math.sin(rad) * rOut;
+          const ix = Math.cos(rad) * rIn;
+          const iy = Math.sin(rad) * rIn;
+          const mx = Math.cos(rad) * ((rOut + rIn) / 2);
+          const my = Math.sin(rad) * ((rOut + rIn) / 2);
+          const tx = -Math.sin(rad) * 1.2;
+          const ty = Math.cos(rad) * 1.2;
+          const cls = fluid ? `class="lipid-unit-bob-${i % 3}" style="animation-duration:${dur}s"` : '';
+          return `<g ${cls}>
+            <line x1="${(ox - tx).toFixed(1)}" y1="${(oy - ty).toFixed(1)}" x2="${(mx - tx).toFixed(1)}" y2="${(my - ty).toFixed(1)}" stroke="${tailCol}" stroke-width="1" opacity="0.75" />
+            <line x1="${(ox + tx).toFixed(1)}" y1="${(oy + ty).toFixed(1)}" x2="${(mx + tx).toFixed(1)}" y2="${(my + ty).toFixed(1)}" stroke="${tailCol}" stroke-width="1" opacity="0.75" />
+            <line x1="${(ix - tx).toFixed(1)}" y1="${(iy - ty).toFixed(1)}" x2="${(mx - tx).toFixed(1)}" y2="${(my - ty).toFixed(1)}" stroke="${tailCol}" stroke-width="1" opacity="0.75" />
+            <line x1="${(ix + tx).toFixed(1)}" y1="${(iy + ty).toFixed(1)}" x2="${(mx + tx).toFixed(1)}" y2="${(my + ty).toFixed(1)}" stroke="${tailCol}" stroke-width="1" opacity="0.75" />
+            <circle cx="${ox.toFixed(1)}" cy="${oy.toFixed(1)}" r="3.4" fill="${headFill}" fill-opacity="${fo}" stroke="${tailCol}" stroke-width="0.75" />
+            <circle cx="${ix.toFixed(1)}" cy="${iy.toFixed(1)}" r="2.9" fill="${headFill}" fill-opacity="${fo}" stroke="${tailCol}" stroke-width="0.75" />
+          </g>`;
+        })
+        .join('');
+      inner = `<circle cx="0" cy="0" r="37.5" fill="none" stroke="${baseColor}" stroke-opacity="0.2" stroke-width="12" />${units}`;
+      break;
+    }
+
+    case 'bio-membrane-invagination': {
+      const fluid = Boolean(node.membraneFluid);
+      const dur = (2.6 / Math.max(0.25, node.membraneFluidSpeed || 1)).toFixed(2);
+      const headFill = f === 'none' ? '#e5a957' : f;
+      const tailCol = st === 'none' ? '#b4782e' : st;
+      // Curve dipping into a clathrin/endocytosis pit in center
+      const pts: [number, number][] = [
+        [-46, -18], [-37, -18], [-28, -17], [-20, -12], [-16, -2], [-17, 10],
+        [-11, 22], [0, 27], [11, 22], [17, 10], [16, -2], [20, -12], [28, -17],
+        [37, -18], [46, -18],
+      ];
+      const units = pts
+        .map(([px, py], i) => {
+          const prev = pts[Math.max(0, i - 1)];
+          const next = pts[Math.min(pts.length - 1, i + 1)];
+          const dx = next[0] - prev[0];
+          const dy = next[1] - prev[1];
+          const len = Math.hypot(dx, dy) || 1;
+          const nx = -dy / len;
+          const ny = dx / len;
+          const ox = px - nx * 7;
+          const oy = py - ny * 7;
+          const ix = px + nx * 7;
+          const iy = py + ny * 7;
+          const cls = fluid ? `class="lipid-unit-bob-${i % 3}" style="animation-duration:${dur}s"` : '';
+          return `<g ${cls}>
+            <line x1="${ox.toFixed(1)}" y1="${oy.toFixed(1)}" x2="${ix.toFixed(1)}" y2="${iy.toFixed(1)}" stroke="${tailCol}" stroke-width="1.6" opacity="0.6" />
+            <circle cx="${ox.toFixed(1)}" cy="${oy.toFixed(1)}" r="3.4" fill="${headFill}" fill-opacity="${fo}" stroke="${tailCol}" stroke-width="0.8" />
+            <circle cx="${ix.toFixed(1)}" cy="${iy.toFixed(1)}" r="3.4" fill="${headFill}" fill-opacity="${fo}" stroke="${tailCol}" stroke-width="0.8" />
+          </g>`;
+        })
+        .join('');
+      inner = `${units}<circle cx="0" cy="4" r="4.5" fill="#3b82f6" fill-opacity="0.7" stroke="#1d4ed8" stroke-width="0.9" /><circle cx="-6" cy="-4" r="3" fill="#3b82f6" fill-opacity="0.65" />`;
+      break;
+    }
+
+    case 'bio-membrane-raft': {
+      const fluid = Boolean(node.membraneFluid);
+      const dur = (2.8 / Math.max(0.25, node.membraneFluidSpeed || 1)).toFixed(2);
+      const headFill = f === 'none' ? '#e5a957' : f;
+      const tailCol = st === 'none' ? '#b4782e' : st;
+      const units = Array.from({ length: 11 })
+        .map((_, i) => {
+          const x = -45 + i * 9;
+          const isRaft = i >= 3 && i <= 7;
+          const yHead = isRaft ? 31 : 24;
+          const hCol = isRaft ? '#0e7490' : headFill;
+          const tCol = isRaft ? '#155e75' : tailCol;
+          const cls = fluid ? `class="lipid-unit-bob-${i % 3}" style="animation-duration:${dur}s"` : '';
+          const chol =
+            isRaft && i < 7
+              ? `<rect x="${(x + 3.2).toFixed(1)}" y="-18" width="2.8" height="12" rx="1.2" fill="#facc15" stroke="#a16207" stroke-width="0.6" /><rect x="${(x + 3.2).toFixed(1)}" y="6" width="2.8" height="12" rx="1.2" fill="#facc15" stroke="#a16207" stroke-width="0.6" />`
+              : '';
+          return `<g ${cls}>
+            <line x1="${(x - 1.4).toFixed(1)}" y1="${-yHead + 4}" x2="${(x - 1.4).toFixed(1)}" y2="-2" stroke="${tCol}" stroke-width="1.3" opacity="0.85" />
+            <line x1="${(x + 1.4).toFixed(1)}" y1="${-yHead + 4}" x2="${(x + 1.4).toFixed(1)}" y2="-2" stroke="${tCol}" stroke-width="1.3" opacity="0.85" />
+            <line x1="${(x - 1.4).toFixed(1)}" y1="${yHead - 4}" x2="${(x - 1.4).toFixed(1)}" y2="2" stroke="${tCol}" stroke-width="1.3" opacity="0.85" />
+            <line x1="${(x + 1.4).toFixed(1)}" y1="${yHead - 4}" x2="${(x + 1.4).toFixed(1)}" y2="2" stroke="${tCol}" stroke-width="1.3" opacity="0.85" />
+            ${chol}
+            <circle cx="${x.toFixed(1)}" cy="${-yHead}" r="4" fill="${hCol}" stroke="${tCol}" stroke-width="0.85" />
+            <circle cx="${x.toFixed(1)}" cy="${yHead}" r="4" fill="${hCol}" stroke="${tCol}" stroke-width="0.85" />
+          </g>`;
+        })
+        .join('');
+      inner = `<rect x="-22" y="-33" width="44" height="66" rx="6" fill="#06b6d4" fill-opacity="0.12" />${units}`;
+      break;
+    }
+
+    case 'bio-membrane-pore': {
+      const fluid = Boolean(node.membraneFluid);
+      const dur = (2.6 / Math.max(0.25, node.membraneFluidSpeed || 1)).toFixed(2);
+      const headFill = f === 'none' ? '#e5a957' : f;
+      const tailCol = st === 'none' ? '#b4782e' : st;
+      const xs = [-44, -35, -26, 26, 35, 44];
+      const units = xs
+        .map((x, i) => {
+          const cls = fluid ? `class="lipid-unit-bob-${i % 3}" style="animation-duration:${dur}s"` : '';
+          return `<g ${cls}>
+            <line x1="${x - 1.5}" y1="-20" x2="${x - 1.5}" y2="-2" stroke="${tailCol}" stroke-width="1.2" opacity="0.8" />
+            <line x1="${x + 1.5}" y1="-20" x2="${x + 1.5}" y2="-2" stroke="${tailCol}" stroke-width="1.2" opacity="0.8" />
+            <line x1="${x - 1.5}" y1="20" x2="${x - 1.5}" y2="2" stroke="${tailCol}" stroke-width="1.2" opacity="0.8" />
+            <line x1="${x + 1.5}" y1="20" x2="${x + 1.5}" y2="2" stroke="${tailCol}" stroke-width="1.2" opacity="0.8" />
+            <circle cx="${x}" cy="-24" r="3.9" fill="${headFill}" stroke="${tailCol}" stroke-width="0.85" />
+            <circle cx="${x}" cy="24" r="3.9" fill="${headFill}" stroke="${tailCol}" stroke-width="0.85" />
+          </g>`;
+        })
+        .join('');
+      inner = `
+        ${units}
+        <rect x="-20" y="-32" width="12" height="64" rx="6" fill="#38bdf8" stroke="#0369a1" stroke-width="1.5" />
+        <rect x="8" y="-32" width="12" height="64" rx="6" fill="#38bdf8" stroke="#0369a1" stroke-width="1.5" />
+        <line x1="0" y1="-44" x2="0" y2="40" stroke="#1d4ed8" stroke-width="1.6" stroke-dasharray="4 3" />
+        <polygon points="0,46 -5,37 5,37" fill="#1d4ed8" />`;
+      break;
+    }
+
+    case 'bio-phospholipid': {
+      const fluid = Boolean(node.membraneFluid);
+      const dur = (2.4 / Math.max(0.25, node.membraneFluidSpeed || 1)).toFixed(2);
+      const headFill = f === 'none' ? '#e5a957' : f;
+      const tailCol = st === 'none' ? '#92400e' : st;
+      const cls = fluid ? `class="lipid-unit-bob-0" style="animation-duration:${dur}s"` : '';
+      inner = `
+        <g ${cls}>
+          <path d="M -7 -12 C -11 4 -5 16 -9 30 C -12 38 -8 44 -7 46" fill="none" stroke="${tailCol}" stroke-width="3.2" stroke-linecap="round" />
+          <path d="M 7 -12 C 10 2 6 10 11 18 C 19 26 24 34 22 44" fill="none" stroke="${tailCol}" stroke-width="3.2" stroke-linecap="round" />
+          <circle cx="0" cy="-26" r="18" fill="${headFill}" fill-opacity="${fo}" stroke="${tailCol}" stroke-width="2" />
+          <circle cx="-6" cy="-32" r="5" fill="#ffffff" fill-opacity="0.5" />
+        </g>`;
+      break;
+    }
+
+    case 'bio-cholesterol': {
+      const col = f === 'none' ? '#facc15' : f;
+      const edgeC = st === 'none' ? '#a16207' : st;
+      inner = `
+        <circle cx="-26" cy="-30" r="6" fill="#ef4444" stroke="#991b1b" stroke-width="1.2" />
+        <polygon points="-24,-18 -10,-26 4,-18 4,-2 -10,6 -24,-2" fill="${col}" fill-opacity="${fo}" stroke="${edgeC}" stroke-width="1.8" />
+        <polygon points="4,-18 18,-26 32,-18 32,-2 18,6 4,-2" fill="${col}" fill-opacity="${fo}" stroke="${edgeC}" stroke-width="1.8" />
+        <polygon points="-10,6 4,-2 18,6 18,22 4,30 -10,22" fill="${col}" fill-opacity="${fo}" stroke="${edgeC}" stroke-width="1.8" />
+        <polygon points="18,6 32,2 38,16 28,28 18,22" fill="${col}" fill-opacity="${fo}" stroke="${edgeC}" stroke-width="1.8" />
+        <path d="M 32 22 L 42 32 L 34 42 L 44 48" fill="none" stroke="${edgeC}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />`;
       break;
     }
 

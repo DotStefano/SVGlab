@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { User } from '@supabase/supabase-js';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   CloudDownload,
@@ -674,6 +675,20 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
             </div>
           </div>
         )}
+
+        {/* Transparent Supabase Cloud Disclaimer */}
+        <div className="cloud-disclaimer-box">
+          <AlertTriangle size={14} className="disclaimer-icon" />
+          <p>
+            <b>Aviso sobre el servicio en la nube (Supabase):</b> el almacenamiento
+            de cuentas y proyectos opera sobre el plan gratuito de Supabase, sujeto
+            a sus condiciones de servicio, límites de espacio y posibles pausas
+            temporales tras periodos prolongados de inactividad. Aunque cada cuenta
+            accede solo a sus propios archivos, para respaldos definitivos o datos
+            confidenciales de investigación inédita te recomendamos descargar también
+            una copia local en <code>.json</code>.
+          </p>
+        </div>
       </div>
     </div>
   );

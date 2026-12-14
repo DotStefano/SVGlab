@@ -29,6 +29,7 @@ import {
   isCircuitShape,
   isComplexVectorShape,
 } from './shapes';
+import { drawRichCanvasLine } from './textFormat';
 
 export interface RenderFrameOptions {
   theme: 'light' | 'dark';
@@ -264,7 +265,9 @@ function drawCompartmentCanvas(
   ctx: CanvasRenderingContext2D,
   comp: Compartment,
   isDark: boolean,
-  canvasBg: string
+  canvasBg: string,
+  timeSec = 0,
+  globalSpeed = 1
 ) {
   const style = comp.style || 'plain';
   const baseColor = comp.color || '#dfeafa';
@@ -282,37 +285,58 @@ function drawCompartmentCanvas(
   if (style === 'membrane') {
     const headStroke = darkenHex(baseColor, 0.72);
     drawRoundedRect(ctx, comp.x, comp.y, comp.width, comp.height, 4);
-    ctx.fillStyle = `${baseColor}38`;
+    ctx.fillStyle = `${baseColor}2e`;
     ctx.fill();
     ctx.save();
     ctx.clip();
     const step = 12;
-    for (let x = comp.x; x < comp.x + comp.width + step; x += step) {
-      ctx.strokeStyle = `${baseColor}b0`;
-      ctx.lineWidth = 1;
+    const fluidOn = Boolean(comp.membraneFluid);
+    const omega = (2 * Math.PI * (comp.membraneFluidSpeed ?? 1) * globalSpeed) / 2.6;
+    let idx = 0;
+    for (let x = comp.x; x < comp.x + comp.width + step; x += step, idx++) {
+      const phase = idx * 1.15;
+      const dx = fluidOn ? Math.sin(timeSec * omega + phase) * 1.4 : 0;
+      const dy = fluidOn ? Math.cos(timeSec * omega * 0.9 + phase) * 1.4 : 0;
+      const cx = x + 6 + dx;
+      const topY = comp.y + 5.2 + dy;
+      const botY = comp.y + comp.height - 5.2 - dy;
+      const midY = comp.y + comp.height / 2;
+
+      ctx.strokeStyle = headStroke;
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 1.05;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(x + 4.5, comp.y + 7);
-      ctx.lineTo(x + 4.5, comp.y + comp.height / 2 - 1);
-      ctx.moveTo(x + 7.5, comp.y + 7);
-      ctx.lineTo(x + 7.5, comp.y + comp.height / 2 - 1);
-      ctx.moveTo(x + 4.5, comp.y + comp.height / 2 + 1);
-      ctx.lineTo(x + 4.5, comp.y + comp.height - 7);
-      ctx.moveTo(x + 7.5, comp.y + comp.height / 2 + 1);
-      ctx.lineTo(x + 7.5, comp.y + comp.height - 7);
+      ctx.moveTo(cx - 1.6, topY + 3);
+      ctx.bezierCurveTo(cx - 3.1, topY + 7, cx - 0.5, midY - 4, cx - 1.5, midY - 1.2);
+      ctx.moveTo(cx + 1.6, topY + 3);
+      ctx.bezierCurveTo(cx + 3.2, topY + 7.5, cx + 0.4, midY - 4, cx + 2.0, midY - 1.2);
+      ctx.moveTo(cx - 1.6, botY - 3);
+      ctx.bezierCurveTo(cx - 3.1, botY - 7, cx - 0.5, midY + 4, cx - 1.5, midY + 1.2);
+      ctx.moveTo(cx + 1.6, botY - 3);
+      ctx.bezierCurveTo(cx + 3.2, botY - 7.5, cx + 0.4, midY + 4, cx + 2.0, midY + 1.2);
       ctx.stroke();
 
+      ctx.globalAlpha = 1;
       ctx.fillStyle = baseColor;
       ctx.strokeStyle = headStroke;
-      ctx.lineWidth = 0.7;
+      ctx.lineWidth = 0.75;
       ctx.beginPath();
-      ctx.arc(x + 6, comp.y + 4.5, 3.8, 0, Math.PI * 2);
+      ctx.arc(cx, topY, 4.1, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(x + 6, comp.y + comp.height - 4.5, 3.8, 0, Math.PI * 2);
+      ctx.arc(cx, botY, 4.1, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+
+      // Subtle 3D specular highlight
+      ctx.fillStyle = 'rgba(255,255,255,0.58)';
+      ctx.beginPath();
+      ctx.arc(cx - 1.2, topY - 1.2, 1.15, 0, Math.PI * 2);
+      ctx.arc(cx - 1.2, botY - 1.2, 1.15, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
     drawRoundedRect(ctx, comp.x, comp.y, comp.width, comp.height, 4);
@@ -622,17 +646,26 @@ function drawMultilineCanvasText(
   fill: string,
   weight = 700,
   fontFamily = 'Inter, -apple-system, Arial, sans-serif',
-  fontStyle = 'normal'
+  fontStyle = 'normal',
+  align: 'left' | 'center' | 'right' = 'center',
+  lineHeightMult = 1.24,
+  underline = false,
+  strikethrough = false
 ) {
   const lines = text.split('\n');
-  const lineH = fontSize * 1.24;
+  const lineH = fontSize * lineHeightMult;
   const startY = yCenter - ((lines.length - 1) * lineH) / 2;
-  ctx.fillStyle = fill;
-  ctx.font = `${fontStyle} ${weight} ${fontSize}px ${fontFamily}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
   lines.forEach((line, i) => {
-    ctx.fillText(line, x, startY + i * lineH);
+    drawRichCanvasLine(ctx, line, x, startY + i * lineH, {
+      fontSize,
+      fontWeight: weight,
+      fontStyle,
+      fontFamily,
+      fill,
+      align,
+      underline,
+      strikethrough,
+    });
   });
 }
 
@@ -786,7 +819,7 @@ export function renderPathwayFrame(
 
   // 1. Compartments
   project.compartments.forEach((comp) =>
-    drawCompartmentCanvas(ctx, comp, isDark, canvasBg)
+    drawCompartmentCanvas(ctx, comp, isDark, canvasBg, timeSec, globalSpeed)
   );
 
   // 2. Imported SVG Layers (rasterized cleanly)
@@ -1254,16 +1287,28 @@ export function renderPathwayFrame(
         : node.subtitle;
 
       const labelY = labelOutsideBottom ? hh + 14 : subtitleText ? -6 : 0;
+      const textAlign = labelOutsideBottom ? 'center' : node.textAlign || 'center';
+      const textX = labelOutsideBottom
+        ? 0
+        : textAlign === 'left'
+        ? -hw + 8
+        : textAlign === 'right'
+        ? hw - 8
+        : 0;
       drawMultilineCanvasText(
         ctx,
         node.label,
-        0,
+        textX,
         labelY,
         nodeFontSize,
         finalTextColor,
         nodeFontWeight,
         nodeFontFamily,
-        nodeFontStyle
+        nodeFontStyle,
+        textAlign,
+        node.lineHeight ?? 1.24,
+        Boolean(node.textUnderline),
+        Boolean(node.textStrikethrough)
       );
 
       if (subtitleText) {

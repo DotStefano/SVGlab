@@ -1,10 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  AlignCenter,
   AlignCenterHorizontal,
   AlignCenterVertical,
   AlignEndHorizontal,
   AlignEndVertical,
+  AlignLeft,
+  AlignRight,
   AlignStartHorizontal,
   AlignStartVertical,
   ArrowDown,
@@ -13,6 +16,7 @@ import {
   ArrowUp,
   ArrowUpToLine,
   Atom,
+  Bold,
   BookOpen,
   Copy,
   FileCode2,
@@ -20,6 +24,7 @@ import {
   FlipVertical2,
   Focus,
   GitBranch,
+  Italic,
   Lock,
   Palette,
   Plus,
@@ -29,10 +34,15 @@ import {
   ShieldBan,
   Sliders,
   Sparkles,
+  Strikethrough,
+  Subscript,
+  Superscript,
   Trash2,
   Type,
+  Underline,
   Unlock,
   Wand2,
+  Waves,
 } from 'lucide-react';
 import {
   Compartment,
@@ -68,6 +78,7 @@ import {
   VECTOR_INTERACTIONS,
   VECTOR_TRAJECTORIES,
 } from '../../utils/geometry';
+import { isMembraneShape } from '../../utils/shapes';
 import { SelectionTarget } from './PathwayCanvas';
 import { PowerPointFillEditor } from './PowerPointFillEditor';
 
@@ -194,6 +205,7 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
 }) => {
   const [nodeTab, setNodeTab] = useState<NodeTab>('shape');
   const [overviewTab, setOverviewTab] = useState<OverviewTab>('canvas');
+  const labelTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const selectedNode =
     selection?.type === 'node'
@@ -836,14 +848,147 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
           {nodeTab === 'shape' && (
             <>
               <div className="field-group">
-                <label>{isDimer ? 'Subunidad A' : 'Etiqueta'}</label>
+                <div className="stops-header-row">
+                  <label>{isDimer ? 'Subunidad A' : 'Texto / Etiqueta'}</label>
+                  <span className="small-muted">Doble clic en lienzo</span>
+                </div>
                 <textarea
+                  ref={labelTextareaRef}
                   rows={isDimer ? 1 : 2}
                   value={selectedNode.label}
                   onChange={(e) =>
                     updateNode(selectedNode.id, { label: e.target.value })
                   }
                 />
+                {!isDimer && (
+                  <div className="text-format-bar">
+                    <button
+                      className={`mini-icon-btn ${
+                        (selectedNode.fontWeight || 'bold') === 'bold' ? 'active' : ''
+                      }`}
+                      title="Negrita"
+                      onClick={() =>
+                        updateNode(selectedNode.id, {
+                          fontWeight:
+                            (selectedNode.fontWeight || 'bold') === 'bold'
+                              ? 'normal'
+                              : 'bold',
+                        })
+                      }
+                    >
+                      <Bold size={13} />
+                    </button>
+                    <button
+                      className={`mini-icon-btn ${
+                        selectedNode.fontStyle === 'italic' ? 'active' : ''
+                      }`}
+                      title="Cursiva"
+                      onClick={() =>
+                        updateNode(selectedNode.id, {
+                          fontStyle:
+                            selectedNode.fontStyle === 'italic' ? 'normal' : 'italic',
+                        })
+                      }
+                    >
+                      <Italic size={13} />
+                    </button>
+                    <button
+                      className={`mini-icon-btn ${
+                        selectedNode.textUnderline ? 'active' : ''
+                      }`}
+                      title="Subrayado"
+                      onClick={() =>
+                        updateNode(selectedNode.id, {
+                          textUnderline: !selectedNode.textUnderline,
+                        })
+                      }
+                    >
+                      <Underline size={13} />
+                    </button>
+                    <button
+                      className={`mini-icon-btn ${
+                        selectedNode.textStrikethrough ? 'active' : ''
+                      }`}
+                      title="Tachado"
+                      onClick={() =>
+                        updateNode(selectedNode.id, {
+                          textStrikethrough: !selectedNode.textStrikethrough,
+                        })
+                      }
+                    >
+                      <Strikethrough size={13} />
+                    </button>
+
+                    <span className="fmt-sep" />
+
+                    <button
+                      className={`mini-icon-btn ${
+                        selectedNode.textAlign === 'left' ? 'active' : ''
+                      }`}
+                      title="Alinear texto a la izquierda"
+                      onClick={() =>
+                        updateNode(selectedNode.id, { textAlign: 'left' })
+                      }
+                    >
+                      <AlignLeft size={13} />
+                    </button>
+                    <button
+                      className={`mini-icon-btn ${
+                        (selectedNode.textAlign || 'center') === 'center' ? 'active' : ''
+                      }`}
+                      title="Centrar texto"
+                      onClick={() =>
+                        updateNode(selectedNode.id, { textAlign: 'center' })
+                      }
+                    >
+                      <AlignCenter size={13} />
+                    </button>
+                    <button
+                      className={`mini-icon-btn ${
+                        selectedNode.textAlign === 'right' ? 'active' : ''
+                      }`}
+                      title="Alinear texto a la derecha"
+                      onClick={() =>
+                        updateNode(selectedNode.id, { textAlign: 'right' })
+                      }
+                    >
+                      <AlignRight size={13} />
+                    </button>
+
+                    <span className="fmt-sep" />
+
+                    <button
+                      className="mini-icon-btn"
+                      title="Subíndice (selecciona texto o inserta _{2})"
+                      onClick={() => {
+                        const ta = labelTextareaRef.current;
+                        const txt = selectedNode.label;
+                        const s = ta?.selectionStart ?? txt.length;
+                        const e = ta?.selectionEnd ?? txt.length;
+                        const chosen = txt.slice(s, e) || '2';
+                        const next = `${txt.slice(0, s)}_{${chosen}}${txt.slice(e)}`;
+                        updateNode(selectedNode.id, { label: next });
+                      }}
+                    >
+                      <Subscript size={13} />
+                    </button>
+                    <button
+                      className="mini-icon-btn"
+                      title="Superíndice (selecciona texto o inserta ^{2+})"
+                      onClick={() => {
+                        const ta = labelTextareaRef.current;
+                        const txt = selectedNode.label;
+                        const s = ta?.selectionStart ?? txt.length;
+                        const e = ta?.selectionEnd ?? txt.length;
+                        const chosen = txt.slice(s, e) || '2+';
+                        const next = `${txt.slice(0, s)}^{${chosen}}${txt.slice(e)}`;
+                        updateNode(selectedNode.id, { label: next });
+                      }}
+                    >
+                      <Superscript size={13} />
+                    </button>
+                  </div>
+                )}
               </div>
 
               {!isDimer && (
@@ -965,6 +1110,16 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
                       <option value="line-arch">Arco en U</option>
                       <option value="line-neuron">Conexión sináptica</option>
                     </optgroup>
+                    <optgroup label="Membranas y Fosfolípidos">
+                      <option value="bio-membrane-flat">Bicapa Lipídica (plana)</option>
+                      <option value="bio-membrane-curved">Membrana Curva (arco)</option>
+                      <option value="bio-membrane-circle">Membrana Circular / Liposoma</option>
+                      <option value="bio-membrane-invagination">Endocitosis / Invaginación</option>
+                      <option value="bio-membrane-raft">Balsa Lipídica (Lipid Raft)</option>
+                      <option value="bio-membrane-pore">Bicapa con Canal / Poro</option>
+                      <option value="bio-phospholipid">Fosfolípido (detalle)</option>
+                      <option value="bio-cholesterol">Colesterol</option>
+                    </optgroup>
                     <optgroup label="Receptores">
                       <option value="bio-gpcr">Receptor GPCR (7-TM)</option>
                       <option value="bio-ion-channel">Canal Iónico</option>
@@ -1058,6 +1213,51 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
                       )
                     }
                   />
+                </div>
+              )}
+
+              {isMembraneShape(selectedNode.shape) && (
+                <div className="format-section">
+                  <div className="format-section-head">
+                    <span className="format-section-title">
+                      <Waves size={12} style={{ marginRight: 4, verticalAlign: '-2px' }} />
+                      Fluidez de Membrana
+                    </span>
+                  </div>
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(selectedNode.membraneFluid)}
+                      onChange={(e) =>
+                        updateNode(selectedNode.id, {
+                          membraneFluid: e.target.checked,
+                          membraneFluidSpeed: selectedNode.membraneFluidSpeed ?? 1,
+                        })
+                      }
+                    />
+                    <span>Movimiento fluido de fosfolípidos</span>
+                  </label>
+                  {selectedNode.membraneFluid && (
+                    <div className="field-group">
+                      <label>
+                        Velocidad ({(selectedNode.membraneFluidSpeed ?? 1).toFixed(1)}×)
+                      </label>
+                      <input
+                        type="range"
+                        min={0.3}
+                        max={2.5}
+                        step={0.1}
+                        value={selectedNode.membraneFluidSpeed ?? 1}
+                        onChange={(e) =>
+                          updateNode(
+                            selectedNode.id,
+                            { membraneFluidSpeed: Number(e.target.value) },
+                            false
+                          )
+                        }
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1329,6 +1529,26 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
                       <option value="bold">Negrita</option>
                     </select>
                   </div>
+                </div>
+
+                <div className="field-group">
+                  <label>
+                    Interlineado ({(selectedNode.lineHeight ?? 1.24).toFixed(2)}×)
+                  </label>
+                  <input
+                    type="range"
+                    min={1.0}
+                    max={2.0}
+                    step={0.05}
+                    value={selectedNode.lineHeight ?? 1.24}
+                    onChange={(e) =>
+                      updateNode(
+                        selectedNode.id,
+                        { lineHeight: Number(e.target.value) },
+                        false
+                      )
+                    }
+                  />
                 </div>
 
                 <div className="field-row-2">
@@ -2199,6 +2419,51 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
               <option value="plain">Región libre (relleno PowerPoint)</option>
             </select>
           </div>
+
+          {selectedComp.style === 'membrane' && (
+            <div className="format-section">
+              <div className="format-section-head">
+                <span className="format-section-title">
+                  <Waves size={12} style={{ marginRight: 4, verticalAlign: '-2px' }} />
+                  Fluidez de Bicapa Lipídica
+                </span>
+              </div>
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={Boolean(selectedComp.membraneFluid)}
+                  onChange={(e) =>
+                    updateComp(selectedComp.id, {
+                      membraneFluid: e.target.checked,
+                      membraneFluidSpeed: selectedComp.membraneFluidSpeed ?? 1,
+                    })
+                  }
+                />
+                <span>Movimiento fluido de fosfolípidos</span>
+              </label>
+              {selectedComp.membraneFluid && (
+                <div className="field-group">
+                  <label>
+                    Velocidad ({(selectedComp.membraneFluidSpeed ?? 1).toFixed(1)}×)
+                  </label>
+                  <input
+                    type="range"
+                    min={0.3}
+                    max={2.5}
+                    step={0.1}
+                    value={selectedComp.membraneFluidSpeed ?? 1}
+                    onChange={(e) =>
+                      updateComp(
+                        selectedComp.id,
+                        { membraneFluidSpeed: Number(e.target.value) },
+                        false
+                      )
+                    }
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           <PowerPointFillEditor
             value={selectedComp}
