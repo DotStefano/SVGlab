@@ -254,10 +254,57 @@ button {
   min-height: 0;
   display: grid;
   grid-template-columns: 66px 1fr 314px;
+  position: relative;
 }
 
 .studio-body.with-layers-drawer {
   grid-template-columns: 66px 232px 1fr 314px;
+}
+
+.studio-body.inspector-collapsed {
+  grid-template-columns: 66px 1fr;
+}
+
+.studio-body.with-layers-drawer.inspector-collapsed {
+  grid-template-columns: 66px 232px 1fr;
+}
+
+.inspector-reopen-tab {
+  position: absolute;
+  top: 12px;
+  right: 0;
+  z-index: 42;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 10px 7px 9px;
+  border: 1px solid var(--border);
+  border-right: none;
+  border-radius: 10px 0 0 10px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: -2px 4px 14px rgba(15, 23, 42, 0.12);
+  transition: background 0.15s ease, color 0.15s ease, padding-right 0.15s ease;
+}
+
+.inspector-reopen-tab:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+  padding-right: 13px;
+}
+
+.edge-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
 }
 
 .studio-body.animator-grid {

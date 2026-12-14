@@ -17,6 +17,7 @@ import {
   getReadableTextColor,
   PTM_STYLE_MAP,
   resolveEdgeDashArrayNumbers,
+  resolveEdgeEndpoints,
   resolveEdgeMarkers,
   resolveGradientStops,
   VECTOR_INTERACTIONS,
@@ -866,9 +867,9 @@ export function renderPathwayFrame(
   // 3. Edges
   const nodeMap = new Map(project.nodes.map((n) => [n.id, n]));
   project.edges.forEach((edge) => {
-    const source = nodeMap.get(edge.sourceId);
-    const target = nodeMap.get(edge.targetId);
-    if (!source || !target) return;
+    const eps = resolveEdgeEndpoints(edge, nodeMap);
+    if (!eps) return;
+    const { source, target } = eps;
 
     const stepAlpha = getStepAlpha(edge.step || 1);
     if (stepAlpha <= 0.01) return;

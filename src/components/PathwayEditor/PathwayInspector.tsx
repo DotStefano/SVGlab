@@ -32,6 +32,7 @@ import {
   Lock,
   Paintbrush,
   Palette,
+  PanelRightClose,
   Plus,
   RotateCcw,
   RotateCw,
@@ -79,7 +80,9 @@ import {
 } from '../../types/svgAnimator';
 import {
   ACADEMIC_FONTS,
+  computeEdgeGeometry,
   MOLECULAR_EVENTS,
+  resolveEdgeEndpoints,
   VECTOR_CARGO_PRESETS,
   VECTOR_INTERACTIONS,
   VECTOR_TRAJECTORIES,
@@ -120,6 +123,7 @@ interface PathwayInspectorProps {
   onPasteStyle?: () => void;
   onGroupSelection?: () => void;
   onUngroupSelection?: () => void;
+  onCollapse?: () => void;
   onChangeProject: (
     updater: (prev: PathwayProject) => PathwayProject,
     recordHistory?: boolean
@@ -227,6 +231,7 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
   onPasteStyle,
   onGroupSelection,
   onUngroupSelection,
+  onCollapse,
   onChangeProject,
 }) => {
   const [nodeTab, setNodeTab] = useState<NodeTab>('shape');
@@ -264,6 +269,17 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
 
   const enzymes = project.nodes.filter((n) => n.kind === 'enzyme');
   const svgLayers = project.svgLayers || [];
+
+  const renderCollapseBtn = () =>
+    onCollapse ? (
+      <button
+        className="icon-btn"
+        onClick={onCollapse}
+        title="Ocultar panel derecho (I)"
+      >
+        <PanelRightClose size={14} />
+      </button>
+    ) : null;
 
   const updateNode = (id: string, patch: Partial<PathwayNode>, record = true) => {
     onChangeProject(
@@ -514,6 +530,7 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
             >
               <Trash2 size={14} />
             </button>
+            {renderCollapseBtn()}
           </div>
         </div>
 
@@ -990,6 +1007,7 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
             >
               <Trash2 size={14} />
             </button>
+            {renderCollapseBtn()}
           </div>
         </div>
 
@@ -1485,6 +1503,7 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
             >
               <Trash2 size={14} />
             </button>
+            {renderCollapseBtn()}
           </div>
         </div>
 
@@ -2748,12 +2767,26 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
 
   // ==================== 4. EDGE INSPECTOR ====================
   if (selectedEdge) {
+    const isConnectedEdge = Boolean(selectedEdge.sourceId || selectedEdge.targetId);
+    const detachEdgeEndpoints = () => {
+      const nMap = new Map(project.nodes.map((n) => [n.id, n]));
+      const eps = resolveEdgeEndpoints(selectedEdge, nMap);
+      if (!eps) return;
+      const g = computeEdgeGeometry(eps.source, eps.target, selectedEdge);
+      updateEdge(selectedEdge.id, {
+        sourceId: '',
+        targetId: '',
+        sourcePoint: { x: Math.round(g.startX), y: Math.round(g.startY) },
+        targetPoint: { x: Math.round(g.endX), y: Math.round(g.endY) },
+      });
+    };
+
     return (
       <aside className="inspector-panel">
         <div className="inspector-header">
           <div className="inspector-title">
             <GitBranch size={15} className="accent-icon" />
-            <span>Flecha / Interacción</span>
+            <span>{isConnectedEdge ? 'Flecha / Conector' : 'Línea / Flecha libre'}</span>
           </div>
           <div className="inspector-header-actions">
             <button
@@ -2762,6 +2795,12 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
                 updateEdge(selectedEdge.id, {
                   sourceId: selectedEdge.targetId,
                   targetId: selectedEdge.sourceId,
+                  sourcePoint: selectedEdge.targetPoint
+                    ? { ...selectedEdge.targetPoint }
+                    : undefined,
+                  targetPoint: selectedEdge.sourcePoint
+                    ? { ...selectedEdge.sourcePoint }
+                    : undefined,
                   curveOffset: -selectedEdge.curveOffset,
                 })
               }
@@ -2776,10 +2815,31 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
             >
               <Trash2 size={14} />
             </button>
+            {renderCollapseBtn()}
           </div>
         </div>
 
         <div className="inspector-body">
+          <div className="edge-mode-row">
+            {isConnectedEdge ? (
+              <>
+                <span className="small-muted">Anclada a objeto</span>
+                <button
+                  type="button"
+                  className="mini-action-btn"
+                  onClick={detachEdgeEndpoints}
+                  title="Desanclar de los nodos para mover extremos libremente"
+                >
+                  Liberar extremos
+                </button>
+              </>
+            ) : (
+              <span className="small-muted">
+                Línea libre · Arrastra los puntos verde/azul o el cuerpo (Shift: 45°)
+              </span>
+            )}
+          </div>
+
           <div className="field-group">
             <label>Etiqueta</label>
             <input
@@ -3147,13 +3207,16 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
             <Sliders size={15} className="accent-icon" />
             <span>Compartimento</span>
           </div>
-          <button
-            className="icon-btn danger"
-            onClick={() => deleteComp(selectedComp.id)}
-            title="Eliminar"
-          >
-            <Trash2 size={14} />
-          </button>
+          <div className="inspector-header-actions">
+            <button
+              className="icon-btn danger"
+              onClick={() => deleteComp(selectedComp.id)}
+              title="Eliminar"
+            >
+              <Trash2 size={14} />
+            </button>
+            {renderCollapseBtn()}
+          </div>
         </div>
 
         <div className="inspector-body">
@@ -3253,6 +3316,7 @@ export const PathwayInspector: React.FC<PathwayInspectorProps> = ({
           <BookOpen size={15} className="accent-icon" />
           <span>Figura y Lienzo</span>
         </div>
+        <div className="inspector-header-actions">{renderCollapseBtn()}</div>
       </div>
 
       <div className="inspector-tabs two-tabs">

@@ -38,8 +38,10 @@ import {
   getReadableTextColor,
   PTM_STYLE_MAP,
   resolveEdgeDashArray,
+  resolveEdgeEndpoints,
   resolveEdgeMarkers,
   resolveGradientStops,
+  snapAngle45,
   VECTOR_INTERACTIONS,
 } from '../../utils/geometry';
 import {
@@ -191,7 +193,11 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
     }
   }, [zoom, isEditingZoomInput]);
 
-  const [connectSourceId, setConnectSourceId] = useState<string | null>(null);
+  const [connectStart, setConnectStart] = useState<
+    | { type: 'node'; id: string }
+    | { type: 'point'; x: number; y: number }
+    | null
+  >(null);
   const [cursorWorld, setCursorWorld] = useState<{ x: number; y: number } | null>(null);
   const [alignGuides, setAlignGuides] = useState<{
     x: number | null;
@@ -201,6 +207,32 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
   const dragRef = useRef<
     | { kind: 'pan'; startClientX: number; startClientY: number; startPanX: number; startPanY: number }
     | { kind: 'marquee'; startWorldX: number; startWorldY: number; moved: boolean }
+    | {
+        kind: 'draw-edge';
+        start: { type: 'node'; id: string } | { type: 'point'; x: number; y: number };
+        startWorldX: number;
+        startWorldY: number;
+        endWorldX: number;
+        endWorldY: number;
+        moved: boolean;
+      }
+    | {
+        kind: 'edge-endpoint';
+        id: string;
+        which: 'source' | 'target';
+        otherX: number;
+        otherY: number;
+        moved: boolean;
+      }
+    | {
+        kind: 'edge-move';
+        id: string;
+        startWorldX: number;
+        startWorldY: number;
+        origSrc: { x: number; y: number };
+        origTgt: { x: number; y: number };
+        moved: boolean;
+      }
     | {
         kind: 'node';
         id: string;
@@ -271,7 +303,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
   const playState = isPlaying ? 'running' : 'paused';
 
   useEffect(() => {
-    setConnectSourceId(null);
+    setConnectStart(null);
   }, [activeTool]);
 
   useEffect(() => {
@@ -456,10 +488,12 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
     } else if (selection?.type === 'edge') {
       const edge = project.edges.find((e) => e.id === selection.id);
       if (edge) {
-        const src = nodeMap.get(edge.sourceId);
-        const dst = nodeMap.get(edge.targetId);
-        if (src) expandBox(src.x - src.width / 2, src.y - src.height / 2, src.width, src.height);
-        if (dst) expandBox(dst.x - dst.width / 2, dst.y - dst.height / 2, dst.width, dst.height);
+        const eps = resolveEdgeEndpoints(edge, nodeMap);
+        if (eps) {
+          const { source: src, target: dst } = eps;
+          expandBox(src.x - src.width / 2, src.y - src.height / 2, Math.max(20, src.width), Math.max(20, src.height));
+          expandBox(dst.x - dst.width / 2, dst.y - dst.height / 2, Math.max(20, dst.width), Math.max(20, dst.height));
+        }
       }
     } else if (selection?.type === 'compartment') {
       const c = project.compartments.find((item) => item.id === selection.id);
@@ -774,7 +808,39 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
     }
 
     if (isConnectTool) {
-      setConnectSourceId(null);
+      let ptX = Math.round(world.x);
+      let ptY = Math.round(world.y);
+      if (snapToGrid) {
+        ptX = Math.round(ptX / 20) * 20;
+        ptY = Math.round(ptY / 20) * 20;
+      }
+
+      if (connectStart) {
+        const origPt =
+          connectStart.type === 'node'
+            ? nodeMap.get(connectStart.id)
+            : connectStart;
+        if (origPt && e.shiftKey) {
+          const snapped = snapAngle45(origPt.x, origPt.y, ptX, ptY);
+          ptX = snapped.x;
+          ptY = snapped.y;
+        }
+        commitDrawnEdge(connectStart, { type: 'point', x: ptX, y: ptY });
+        return;
+      }
+
+      const startAnchor = { type: 'point' as const, x: ptX, y: ptY };
+      setConnectStart(startAnchor);
+      setCursorWorld({ x: ptX, y: ptY });
+      dragRef.current = {
+        kind: 'draw-edge',
+        start: startAnchor,
+        startWorldX: ptX,
+        startWorldY: ptY,
+        endWorldX: ptX,
+        endWorldY: ptY,
+        moved: false,
+      };
       return;
     }
 
@@ -788,63 +854,108 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
     setMarquee({ x1: world.x, y1: world.y, x2: world.x, y2: world.y });
   };
 
+  const commitDrawnEdge = (
+    start: { type: 'node'; id: string } | { type: 'point'; x: number; y: number },
+    end: { type: 'node'; id: string } | { type: 'point'; x: number; y: number }
+  ) => {
+    const isPlainLine = activeTool === 'connect-line';
+    const isElbowLine = activeTool === 'connect-elbow';
+    const edgeKind = TOOL_TO_EDGE_KIND[activeTool] || 'irreversible';
+    const def = EDGE_KIND_DEFAULTS[edgeKind];
+
+    if (
+      start.type === 'node' &&
+      end.type === 'node' &&
+      start.id === end.id
+    ) {
+      setConnectStart(null);
+      return;
+    }
+
+    const startNode = start.type === 'node' ? nodeMap.get(start.id) : undefined;
+    const endNode = end.type === 'node' ? nodeMap.get(end.id) : undefined;
+    const isFreeLine = start.type === 'point' || end.type === 'point';
+
+    const newEdge: PathwayEdge = {
+      id: `edge-${Date.now()}`,
+      sourceId: start.type === 'node' ? start.id : '',
+      targetId: end.type === 'node' ? end.id : '',
+      sourcePoint:
+        start.type === 'point'
+          ? { x: Math.round(start.x), y: Math.round(start.y) }
+          : undefined,
+      targetPoint:
+        end.type === 'point'
+          ? { x: Math.round(end.x), y: Math.round(end.y) }
+          : undefined,
+      kind: pendingEdgePreset?.kind || edgeKind,
+      lineStyle:
+        pendingEdgePreset?.lineStyle ||
+        (isPlainLine
+          ? 'straight'
+          : isElbowLine
+          ? 'elbow'
+          : isFreeLine
+          ? 'straight'
+          : 'curved'),
+      strokeStyle: pendingEdgePreset?.strokeStyle,
+      dashLength: pendingEdgePreset?.dashLength,
+      dashGap: pendingEdgePreset?.dashGap,
+      fadedStart: pendingEdgePreset?.fadedStart,
+      startMarker:
+        pendingEdgePreset?.startMarker ??
+        (edgeKind === 'reversible' ? 'arrow' : 'none'),
+      endMarker:
+        pendingEdgePreset?.endMarker ??
+        (isPlainLine
+          ? 'none'
+          : edgeKind === 'inhibition'
+          ? 'tbar'
+          : 'arrow'),
+      label: '',
+      curveOffset: pendingEdgePreset?.curveOffset ?? 0,
+      color: pendingEdgePreset?.color || def.color,
+      particleColor: pendingEdgePreset?.particleColor || def.particleColor,
+      strokeWidth: pendingEdgePreset?.strokeWidth || def.strokeWidth,
+      animation:
+        pendingEdgePreset?.animation ?? (isPlainLine ? 'none' : def.animation),
+      particleCount: 2,
+      particleSize: 3.2,
+      speed: 0.95,
+      step: Math.max(startNode?.step || 1, endNode?.step || 1),
+    };
+    onChangeProject((prev) => ({ ...prev, edges: [...prev.edges, newEdge] }), true);
+    setConnectStart(null);
+    onSelect({ type: 'edge', id: newEdge.id });
+    onResetToolToSelect();
+  };
+
   const handleNodePointerDown = (e: React.PointerEvent, node: PathwayNode) => {
     if (presentationMode) return;
     e.stopPropagation();
     if (e.button !== 0) return;
 
     if (isConnectTool) {
-      const isPlainLine = activeTool === 'connect-line';
-      const isElbowLine = activeTool === 'connect-elbow';
-      const edgeKind = TOOL_TO_EDGE_KIND[activeTool] || 'irreversible';
-      if (!connectSourceId) {
-        setConnectSourceId(node.id);
+      if (!connectStart) {
+        const startAnchor = { type: 'node' as const, id: node.id };
+        setConnectStart(startAnchor);
+        setCursorWorld({ x: node.x, y: node.y });
+        dragRef.current = {
+          kind: 'draw-edge',
+          start: startAnchor,
+          startWorldX: node.x,
+          startWorldY: node.y,
+          endWorldX: node.x,
+          endWorldY: node.y,
+          moved: false,
+        };
         return;
       }
-      if (connectSourceId === node.id) {
-        setConnectSourceId(null);
+      if (connectStart.type === 'node' && connectStart.id === node.id) {
+        setConnectStart(null);
         return;
       }
-      const def = EDGE_KIND_DEFAULTS[edgeKind];
-      const sourceNode = nodeMap.get(connectSourceId);
-      const newEdge: PathwayEdge = {
-        id: `edge-${Date.now()}`,
-        sourceId: connectSourceId,
-        targetId: node.id,
-        kind: pendingEdgePreset?.kind || edgeKind,
-        lineStyle:
-          pendingEdgePreset?.lineStyle ||
-          (isPlainLine ? 'straight' : isElbowLine ? 'elbow' : 'curved'),
-        strokeStyle: pendingEdgePreset?.strokeStyle,
-        dashLength: pendingEdgePreset?.dashLength,
-        dashGap: pendingEdgePreset?.dashGap,
-        fadedStart: pendingEdgePreset?.fadedStart,
-        startMarker:
-          pendingEdgePreset?.startMarker ??
-          (edgeKind === 'reversible' ? 'arrow' : 'none'),
-        endMarker:
-          pendingEdgePreset?.endMarker ??
-          (isPlainLine
-            ? 'none'
-            : edgeKind === 'inhibition'
-            ? 'tbar'
-            : 'arrow'),
-        label: '',
-        curveOffset: pendingEdgePreset?.curveOffset ?? 0,
-        color: pendingEdgePreset?.color || def.color,
-        particleColor: pendingEdgePreset?.particleColor || def.particleColor,
-        strokeWidth: pendingEdgePreset?.strokeWidth || def.strokeWidth,
-        animation:
-          pendingEdgePreset?.animation ?? (isPlainLine ? 'none' : def.animation),
-        particleCount: 2,
-        particleSize: 3.2,
-        speed: 0.95,
-        step: Math.max(sourceNode?.step || 1, node.step || 1),
-      };
-      onChangeProject((prev) => ({ ...prev, edges: [...prev.edges, newEdge] }), true);
-      setConnectSourceId(null);
-      onSelect({ type: 'edge', id: newEdge.id });
-      onResetToolToSelect();
+      commitDrawnEdge(connectStart, { type: 'node', id: node.id });
       return;
     }
 
@@ -989,12 +1100,94 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
 
   const handlePointerMove = (e: React.PointerEvent) => {
     const world = clientToWorld(e.clientX, e.clientY);
-    if (showRulers || (isConnectTool && connectSourceId)) {
-      setCursorWorld(world);
+    if (showRulers || (isConnectTool && connectStart)) {
+      let cw = world;
+      if (isConnectTool && connectStart && e.shiftKey) {
+        const orig =
+          connectStart.type === 'node'
+            ? nodeMap.get(connectStart.id)
+            : connectStart;
+        if (orig) {
+          cw = snapAngle45(orig.x, orig.y, world.x, world.y);
+        }
+      }
+      setCursorWorld(cw);
     }
 
     const drag = dragRef.current;
     if (!drag) return;
+
+    if (drag.kind === 'draw-edge') {
+      let ex = Math.round(world.x);
+      let ey = Math.round(world.y);
+      if (snapToGrid) {
+        ex = Math.round(ex / 20) * 20;
+        ey = Math.round(ey / 20) * 20;
+      }
+      if (e.shiftKey) {
+        const snapped = snapAngle45(drag.startWorldX, drag.startWorldY, ex, ey);
+        ex = snapped.x;
+        ey = snapped.y;
+      }
+      if (Math.hypot(ex - drag.startWorldX, ey - drag.startWorldY) > 10) {
+        drag.moved = true;
+      }
+      drag.endWorldX = ex;
+      drag.endWorldY = ey;
+      setCursorWorld({ x: ex, y: ey });
+      return;
+    }
+
+    if (drag.kind === 'edge-endpoint') {
+      let nx = Math.round(world.x);
+      let ny = Math.round(world.y);
+      if (snapToGrid) {
+        nx = Math.round(nx / 20) * 20;
+        ny = Math.round(ny / 20) * 20;
+      }
+      if (e.shiftKey) {
+        const snapped = snapAngle45(drag.otherX, drag.otherY, nx, ny);
+        nx = snapped.x;
+        ny = snapped.y;
+      }
+      drag.moved = true;
+      onChangeProject(
+        (prev) => ({
+          ...prev,
+          edges: prev.edges.map((ed) =>
+            ed.id === drag.id
+              ? drag.which === 'source'
+                ? { ...ed, sourceId: '', sourcePoint: { x: nx, y: ny } }
+                : { ...ed, targetId: '', targetPoint: { x: nx, y: ny } }
+              : ed
+          ),
+        }),
+        false
+      );
+      return;
+    }
+
+    if (drag.kind === 'edge-move') {
+      const dx = Math.round(world.x - drag.startWorldX);
+      const dy = Math.round(world.y - drag.startWorldY);
+      if (Math.hypot(dx, dy) > 2) drag.moved = true;
+      onChangeProject(
+        (prev) => ({
+          ...prev,
+          edges: prev.edges.map((ed) =>
+            ed.id === drag.id
+              ? {
+                  ...ed,
+                  sourcePoint: { x: drag.origSrc.x + dx, y: drag.origSrc.y + dy },
+                  targetPoint: { x: drag.origTgt.x + dx, y: drag.origTgt.y + dy },
+                }
+              : ed
+          ),
+        }),
+        false
+      );
+      return;
+    }
 
     if (drag.kind === 'pan') {
       setPan({
@@ -1276,6 +1469,28 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
 
   const handlePointerUp = () => {
     const drag = dragRef.current;
+    if (drag?.kind === 'draw-edge') {
+      dragRef.current = null;
+      if (drag.moved) {
+        // Check if released over a visible node to snap to it; otherwise finish at free coordinates
+        const hitNode = [...project.nodes]
+          .reverse()
+          .find(
+            (n) =>
+              !n.hidden &&
+              Math.abs(drag.endWorldX - n.x) <= n.width / 2 + 6 &&
+              Math.abs(drag.endWorldY - n.y) <= n.height / 2 + 6
+          );
+        const endAnchor:
+          | { type: 'node'; id: string }
+          | { type: 'point'; x: number; y: number } =
+          hitNode && !(drag.start.type === 'node' && drag.start.id === hitNode.id)
+            ? { type: 'node', id: hitNode.id }
+            : { type: 'point', x: drag.endWorldX, y: drag.endWorldY };
+        commitDrawnEdge(drag.start, endAnchor);
+      }
+      return;
+    }
     if (drag?.kind === 'marquee') {
       if (drag.moved && marquee && onSelectNodeIds) {
         const minX = Math.min(marquee.x1, marquee.x2);
@@ -1333,7 +1548,11 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
   const isStepHighlighted = (step: number) =>
     playbackMode === 'steps' && step === currentStep;
 
-  const connectSourceNode = connectSourceId ? nodeMap.get(connectSourceId) : null;
+  const connectStartOrigin = connectStart
+    ? connectStart.type === 'node'
+      ? nodeMap.get(connectStart.id) || null
+      : { x: connectStart.x, y: connectStart.y }
+    : null;
 
   return (
     <div
@@ -1359,9 +1578,9 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
         <div className="canvas-hint-pill">
           {isAddTool && 'Haz clic en el lienzo para insertar el elemento (Esc para cancelar)'}
           {isConnectTool &&
-            (!connectSourceId
-              ? 'Paso 1: Selecciona el nodo origen'
-              : 'Paso 2: Selecciona el nodo destino para conectar')}
+            (!connectStart
+              ? 'Arrastra o haz clic en el lienzo para tirar una línea libre, o conecta dos elementos · Shift: 45° · Esc: cancelar'
+              : 'Haz clic en el punto final (libre o sobre un objeto) · Shift: 45° · Esc: cancelar')}
         </div>
       )}
 
@@ -2063,12 +2282,17 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
 
           {/* EDGES */}
           {project.edges.map((edge) => {
-            const source = nodeMap.get(edge.sourceId);
-            const target = nodeMap.get(edge.targetId);
-            if (!source || !target) return null;
+            const eps = resolveEdgeEndpoints(edge, nodeMap);
+            if (!eps) return null;
+            const { source, target } = eps;
 
             const geom = computeEdgeGeometry(source, target, edge);
             const isSelected = selection?.type === 'edge' && selection.id === edge.id;
+            const isBothFree =
+              !edge.sourceId &&
+              !edge.targetId &&
+              Boolean(edge.sourcePoint) &&
+              Boolean(edge.targetPoint);
             const activity = getEdgeActivityMultiplier(edge, project.nodes);
             const stepOpacity = getStepOpacity(edge.step || 1);
             const highlighted = isStepHighlighted(edge.step || 1);
@@ -2107,10 +2331,24 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
                   fill="none"
                   stroke="transparent"
                   strokeWidth={16}
-                  style={{ cursor: 'pointer' }}
+                  style={{ cursor: isBothFree && !isConnectTool ? 'move' : 'pointer' }}
                   onPointerDown={(e) => {
+                    if (presentationMode) return;
+                    if (isConnectTool) return;
                     e.stopPropagation();
                     onSelect({ type: 'edge', id: edge.id });
+                    if (isBothFree && edge.sourcePoint && edge.targetPoint && e.button === 0) {
+                      const world = clientToWorld(e.clientX, e.clientY);
+                      dragRef.current = {
+                        kind: 'edge-move',
+                        id: edge.id,
+                        startWorldX: world.x,
+                        startWorldY: world.y,
+                        origSrc: { ...edge.sourcePoint },
+                        origTgt: { ...edge.targetPoint },
+                        moved: false,
+                      };
+                    }
                   }}
                 />
 
@@ -2232,47 +2470,118 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
                   </g>
                 )}
 
-                {isSelected && (
-                  <g transform={`translate(${geom.midX}, ${geom.midY})`}>
-                    <circle
-                      r={6.5}
-                      fill="#ffffff"
-                      stroke="#1d4ed8"
-                      strokeWidth={2.2}
-                      style={{ cursor: 'move' }}
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        const world = clientToWorld(e.clientX, e.clientY);
-                        dragRef.current = {
-                          kind: 'edge-curve',
-                          id: edge.id,
-                          startWorldX: world.x,
-                          startWorldY: world.y,
-                          origOffset: edge.curveOffset,
-                          nx: geom.nx,
-                          ny: geom.ny,
-                          moved: false,
-                        };
-                      }}
-                    />
-                  </g>
+                {isSelected && !presentationMode && (
+                  <>
+                    <g transform={`translate(${geom.midX}, ${geom.midY})`}>
+                      <circle
+                        r={5.8}
+                        fill="#ffffff"
+                        stroke="#1d4ed8"
+                        strokeWidth={2}
+                        style={{ cursor: 'move' }}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          const world = clientToWorld(e.clientX, e.clientY);
+                          dragRef.current = {
+                            kind: 'edge-curve',
+                            id: edge.id,
+                            startWorldX: world.x,
+                            startWorldY: world.y,
+                            origOffset: edge.curveOffset,
+                            nx: geom.nx,
+                            ny: geom.ny,
+                            moved: false,
+                          };
+                        }}
+                      >
+                        <title>Arrastra para curvar o ajustar codo</title>
+                      </circle>
+                    </g>
+
+                    {source.isFree && (
+                      <g transform={`translate(${geom.startX}, ${geom.startY})`}>
+                        <circle
+                          r={6.5}
+                          fill="#ffffff"
+                          stroke="#10b981"
+                          strokeWidth={2.4}
+                          style={{ cursor: 'crosshair' }}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            dragRef.current = {
+                              kind: 'edge-endpoint',
+                              id: edge.id,
+                              which: 'source',
+                              otherX: target.x,
+                              otherY: target.y,
+                              moved: false,
+                            };
+                          }}
+                        >
+                          <title>Mover punto inicial (Shift: 45°)</title>
+                        </circle>
+                      </g>
+                    )}
+
+                    {target.isFree && (
+                      <g transform={`translate(${geom.endX}, ${geom.endY})`}>
+                        <circle
+                          r={6.5}
+                          fill="#ffffff"
+                          stroke="#1d4ed8"
+                          strokeWidth={2.4}
+                          style={{ cursor: 'crosshair' }}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            dragRef.current = {
+                              kind: 'edge-endpoint',
+                              id: edge.id,
+                              which: 'target',
+                              otherX: source.x,
+                              otherY: source.y,
+                              moved: false,
+                            };
+                          }}
+                        >
+                          <title>Mover punto final (Shift: 45°)</title>
+                        </circle>
+                      </g>
+                    )}
+                  </>
                 )}
               </g>
             );
           })}
 
-          {/* RUBBER-BAND CONNECTION PREVIEW */}
-          {connectSourceNode && cursorWorld && (
-            <line
-              x1={connectSourceNode.x}
-              y1={connectSourceNode.y}
-              x2={cursorWorld.x}
-              y2={cursorWorld.y}
-              stroke="#1d4ed8"
-              strokeWidth={2}
-              strokeDasharray="6 4"
-              style={{ pointerEvents: 'none' }}
-            />
+          {/* RUBBER-BAND CONNECTION / FREE-LINE PREVIEW */}
+          {connectStartOrigin && cursorWorld && (
+            <g style={{ pointerEvents: 'none' }}>
+              <line
+                x1={connectStartOrigin.x}
+                y1={connectStartOrigin.y}
+                x2={cursorWorld.x}
+                y2={cursorWorld.y}
+                stroke="#1d4ed8"
+                strokeWidth={2}
+                strokeDasharray="6 4"
+              />
+              <circle
+                cx={connectStartOrigin.x}
+                cy={connectStartOrigin.y}
+                r={4.5}
+                fill="#10b981"
+                stroke="#ffffff"
+                strokeWidth={1.5}
+              />
+              <circle
+                cx={cursorWorld.x}
+                cy={cursorWorld.y}
+                r={4.5}
+                fill="#1d4ed8"
+                stroke="#ffffff"
+                strokeWidth={1.5}
+              />
+            </g>
           )}
 
           {/* NODES (with dynamic PTM, Dimerization & Role Badges!) */}
@@ -2292,7 +2601,8 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
             const isSelected =
               (selection?.type === 'node' && selection.id === node.id) ||
               selectedNodeIds.includes(node.id);
-            const isConnectOrigin = connectSourceId === node.id;
+            const isConnectOrigin =
+              connectStart?.type === 'node' && connectStart.id === node.id;
             const stepOpacity = getStepOpacity(node.step || 1);
             const highlighted = isStepHighlighted(node.step || 1);
             const hw = node.width / 2;

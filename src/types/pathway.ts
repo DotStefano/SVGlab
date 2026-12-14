@@ -329,8 +329,14 @@ export type EdgeAnimation = 'particles' | 'dash' | 'both' | 'none';
 
 export interface PathwayEdge {
   id: string;
+  /** Origin node id, or empty string '' when anchored to free canvas coordinates (sourcePoint) */
   sourceId: string;
+  /** Destination node id, or empty string '' when anchored to free canvas coordinates (targetPoint) */
   targetId: string;
+  /** Free canvas start point when sourceId is empty */
+  sourcePoint?: { x: number; y: number };
+  /** Free canvas end point when targetId is empty */
+  targetPoint?: { x: number; y: number };
   kind: EdgeKind;
   /** Line routing geometry: smooth curve, straight line, 90° elbow, rounded elbow, or sine wave */
   lineStyle?: EdgeLineStyle;

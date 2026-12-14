@@ -516,8 +516,16 @@ export const SvgLayersDrawer: React.FC<SvgLayersDrawerProps> = ({
             </div>
             {displayEdges.map((ed) => {
               const isSel = selection?.type === 'edge' && selection.id === ed.id;
-              const sLbl = (nodeMap.get(ed.sourceId)?.label || '?').replace(/\n/g, ' ');
-              const tLbl = (nodeMap.get(ed.targetId)?.label || '?').replace(/\n/g, ' ');
+              const isFree = !ed.sourceId && !ed.targetId;
+              const sLbl = ed.sourceId
+                ? (nodeMap.get(ed.sourceId)?.label || '?').replace(/\n/g, ' ')
+                : 'Libre';
+              const tLbl = ed.targetId
+                ? (nodeMap.get(ed.targetId)?.label || '?').replace(/\n/g, ' ')
+                : 'Libre';
+              const displayTitle = isFree
+                ? ed.label || 'Línea libre'
+                : `${sLbl} → ${tLbl}`;
               return (
                 <div
                   key={ed.id}
@@ -532,7 +540,7 @@ export const SvgLayersDrawer: React.FC<SvgLayersDrawerProps> = ({
                       style={{ backgroundColor: ed.color || '#334155' }}
                     />
                     <span className="truncate">
-                      {sLbl} → {tLbl}
+                      {displayTitle}
                     </span>
                   </button>
                   <div className="unified-layer-ctrls">

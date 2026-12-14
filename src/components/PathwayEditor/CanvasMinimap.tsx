@@ -1,6 +1,7 @@
 import React, { useMemo, useRef } from 'react';
 import { Crosshair, Maximize2, X } from 'lucide-react';
 import { PathwayProject } from '../../types/pathway';
+import { resolveEdgeEndpoints } from '../../utils/geometry';
 import { SelectionTarget } from './PathwayCanvas';
 
 interface CanvasMinimapProps {
@@ -240,9 +241,9 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
 
         {/* Edges */}
         {project.edges.map((edge) => {
-          const src = nodeMap.get(edge.sourceId);
-          const dst = nodeMap.get(edge.targetId);
-          if (!src || !dst) return null;
+          const eps = resolveEdgeEndpoints(edge, nodeMap);
+          if (!eps) return null;
+          const { source: src, target: dst } = eps;
           const isSel = selection?.type === 'edge' && selection.id === edge.id;
           return (
             <line

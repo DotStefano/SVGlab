@@ -13,6 +13,8 @@ import {
   Grid3X3,
   Magnet,
   Moon,
+  PanelRightClose,
+  PanelRightOpen,
   Presentation,
   Ruler,
   Shapes,
@@ -293,6 +295,24 @@ export const PathwayEditor: React.FC = () => {
 
   // Unified SVG layer state
   const [isLayersOpen, setIsLayersOpen] = useState(false);
+  const [isInspectorOpen, setIsInspectorOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('svglab_inspector_open_v1') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const toggleInspector = useCallback((next?: boolean) => {
+    setIsInspectorOpen((prev) => {
+      const val = typeof next === 'boolean' ? next : !prev;
+      try {
+        localStorage.setItem('svglab_inspector_open_v1', val ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+      return val;
+    });
+  }, []);
   const [svgPathLengths, setSvgPathLengths] = useState<
     Record<string, Record<string, number>>
   >({});
@@ -1031,8 +1051,24 @@ export const PathwayEditor: React.FC = () => {
         true
       );
       setSelection({ type: 'svg-layer', layerId: copy.id });
+    } else if (selection?.type === 'edge') {
+      const edge = project.edges.find((e) => e.id === selection.id);
+      if (!edge || edge.sourceId || edge.targetId || !edge.sourcePoint || !edge.targetPoint) {
+        return;
+      }
+      const copy: PathwayEdge = {
+        ...edge,
+        id: `edge-${Date.now()}`,
+        sourcePoint: { x: edge.sourcePoint.x + 24, y: edge.sourcePoint.y + 24 },
+        targetPoint: { x: edge.targetPoint.x + 24, y: edge.targetPoint.y + 24 },
+      };
+      handleChangeProject(
+        (prev) => ({ ...prev, edges: [...prev.edges, copy] }),
+        true
+      );
+      setSelection({ type: 'edge', id: copy.id });
     }
-  }, [selectedNodeIds, selection, project.nodes, project.svgLayers, handleChangeProject, handleSelectNodeIds, setSelection]);
+  }, [selectedNodeIds, selection, project.nodes, project.edges, project.svgLayers, handleChangeProject, handleSelectNodeIds, setSelection]);
 
   const handleCopyStyle = useCallback((node: PathwayNode) => {
     setCopiedStyle({
@@ -1227,6 +1263,7 @@ export const PathwayEditor: React.FC = () => {
         setPendingEdgePreset(null);
         setActiveTool('pan');
       } else if (key === 't') setActiveTool('add-text');
+      else if (key === 'i') toggleInspector();
       else if (key === 'g') setIsGalleryOpen((o) => !o);
       else if (key === 'm') setActiveTool('add-metabolite');
       else if (key === 'r') setActiveTool('add-receptor');
@@ -1264,6 +1301,7 @@ export const PathwayEditor: React.FC = () => {
     handleGroupSelection,
     handleUngroupSelection,
     handleDuplicateSelection,
+    toggleInspector,
     isPresenting,
   ]);
 
@@ -1656,6 +1694,20 @@ export const PathwayEditor: React.FC = () => {
             style={{ display: 'none' }}
             onChange={handleLoadJson}
           />
+
+          <div className="header-sep" />
+
+          <button
+            className={`icon-btn ${isInspectorOpen ? 'active' : ''}`}
+            onClick={() => toggleInspector()}
+            title={
+              isInspectorOpen
+                ? 'Ocultar panel lateral derecho (I)'
+                : 'Mostrar panel lateral derecho (I)'
+            }
+          >
+            {isInspectorOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
+          </button>
         </div>
       </header>
 
@@ -1668,7 +1720,11 @@ export const PathwayEditor: React.FC = () => {
         </div>
       )}
 
-      <div className={`studio-body ${isLayersOpen ? 'with-layers-drawer' : ''}`}>
+      <div
+        className={`studio-body ${isLayersOpen ? 'with-layers-drawer' : ''} ${
+          !isInspectorOpen ? 'inspector-collapsed' : ''
+        }`}
+      >
         <PathwayToolbar
           activeTool={activeTool}
           onSelectTool={(t) => {
@@ -1745,23 +1801,36 @@ export const PathwayEditor: React.FC = () => {
         />
         )}
 
-        <PathwayInspector
-          project={project}
-          selection={selection}
-          selectedNodeIds={selectedNodeIds}
-          onSelect={setSelection}
-          onAlignNodes={handleAlignNodes}
-          onArrangeNode={handleArrangeNode}
-          onFocusSelection={handleFocusSelection}
-          onClearFocus={handleClearFocus}
-          onConvertSvgNodeToLayer={handleConvertSvgNodeToLayer}
-          hasCopiedStyle={Boolean(copiedStyle)}
-          onCopyStyle={handleCopyStyle}
-          onPasteStyle={handlePasteStyle}
-          onGroupSelection={handleGroupSelection}
-          onUngroupSelection={handleUngroupSelection}
-          onChangeProject={handleChangeProject}
-        />
+        {isInspectorOpen ? (
+          <PathwayInspector
+            project={project}
+            selection={selection}
+            selectedNodeIds={selectedNodeIds}
+            onSelect={setSelection}
+            onAlignNodes={handleAlignNodes}
+            onArrangeNode={handleArrangeNode}
+            onFocusSelection={handleFocusSelection}
+            onClearFocus={handleClearFocus}
+            onConvertSvgNodeToLayer={handleConvertSvgNodeToLayer}
+            hasCopiedStyle={Boolean(copiedStyle)}
+            onCopyStyle={handleCopyStyle}
+            onPasteStyle={handlePasteStyle}
+            onGroupSelection={handleGroupSelection}
+            onUngroupSelection={handleUngroupSelection}
+            onCollapse={() => toggleInspector(false)}
+            onChangeProject={handleChangeProject}
+          />
+        ) : (
+          <button
+            type="button"
+            className="inspector-reopen-tab"
+            onClick={() => toggleInspector(true)}
+            title="Mostrar panel lateral derecho (I)"
+          >
+            <PanelRightOpen size={15} />
+            <span>Panel</span>
+          </button>
+        )}
       </div>
 
       <SlideStrip

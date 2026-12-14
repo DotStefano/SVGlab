@@ -24,7 +24,12 @@ import {
   isComplexVectorShape,
   isZoomCalloutShape,
 } from '../shapes';
-import { PathwayNode, ShapeKind } from '../../types/pathway';
+import { PathwayEdge, PathwayNode, ShapeKind } from '../../types/pathway';
+import {
+  computeEdgeGeometry,
+  resolveEdgeEndpoints,
+  snapAngle45,
+} from '../geometry';
 import { parseGithubRepoUrl } from '../githubIcons';
 
 describe('Spectrum Parser (IR / NMR / UV-Vis / MS)', () => {
@@ -188,5 +193,40 @@ describe('PDB Parser, Rich Scientific Text & Fluor Glow', () => {
       expect(svg).not.toContain('NaN');
       expect(getZoomCalloutLensCenterX(shape, 220, 132)).toBeGreaterThan(0);
     }
+  });
+
+  it('computes geometry for free-standing lines and 45-degree angle snapping', () => {
+    const freeEdge: PathwayEdge = {
+      id: 'free-1',
+      sourceId: '',
+      targetId: '',
+      sourcePoint: { x: 100, y: 120 },
+      targetPoint: { x: 340, y: 200 },
+      kind: 'irreversible',
+      lineStyle: 'straight',
+      curveOffset: 0,
+      color: '#1e293b',
+      strokeWidth: 2,
+      animation: 'none',
+      particleCount: 0,
+      particleSize: 3,
+      speed: 1,
+      step: 1,
+    };
+    const eps = resolveEdgeEndpoints(freeEdge, new Map());
+    expect(eps).not.toBeNull();
+    expect(eps!.source.isFree).toBe(true);
+    expect(eps!.target.isFree).toBe(true);
+    const geom = computeEdgeGeometry(eps!.source, eps!.target, freeEdge);
+    expect(geom.startX).toBe(100);
+    expect(geom.startY).toBe(120);
+    expect(geom.endX).toBe(340);
+    expect(geom.endY).toBe(200);
+    expect(geom.d).toContain('M 100.0 120.0 L 340.0 200.0');
+
+    const snappedH = snapAngle45(100, 100, 220, 112);
+    expect(snappedH.y).toBe(100);
+    const snappedDiag = snapAngle45(0, 0, 100, 92);
+    expect(Math.abs(snappedDiag.x - snappedDiag.y)).toBeLessThanOrEqual(1);
   });
 });

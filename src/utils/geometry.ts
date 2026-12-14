@@ -76,16 +76,85 @@ export function resolveEdgeDashArrayNumbers(edge: PathwayEdge): number[] {
   return s.split(' ').map(Number);
 }
 
+export interface EdgeEndpointAnchor {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  kind?: PathwayNode['kind'];
+  isFree?: boolean;
+}
+
+/**
+ * Resolves either node-anchored or free canvas coordinates for an edge's start and end.
+ */
+export function resolveEdgeEndpoints(
+  edge: PathwayEdge,
+  nodeMap: Map<string, PathwayNode>
+): { source: EdgeEndpointAnchor; target: EdgeEndpointAnchor } | null {
+  const srcNode = edge.sourceId ? nodeMap.get(edge.sourceId) : undefined;
+  const tgtNode = edge.targetId ? nodeMap.get(edge.targetId) : undefined;
+  const source: EdgeEndpointAnchor | undefined = srcNode
+    ? srcNode
+    : edge.sourcePoint
+    ? {
+        x: edge.sourcePoint.x,
+        y: edge.sourcePoint.y,
+        width: 0,
+        height: 0,
+        isFree: true,
+      }
+    : undefined;
+  const target: EdgeEndpointAnchor | undefined = tgtNode
+    ? tgtNode
+    : edge.targetPoint
+    ? {
+        x: edge.targetPoint.x,
+        y: edge.targetPoint.y,
+        width: 0,
+        height: 0,
+        isFree: true,
+      }
+    : undefined;
+  if (!source || !target) return null;
+  return { source, target };
+}
+
+/**
+ * Snaps point (x, y) to the nearest 45° angle relative to (originX, originY).
+ */
+export function snapAngle45(
+  originX: number,
+  originY: number,
+  x: number,
+  y: number
+): { x: number; y: number } {
+  const dx = x - originX;
+  const dy = y - originY;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1) return { x, y };
+  const angle = Math.atan2(dy, dx);
+  const snapped = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
+  return {
+    x: Math.round(originX + Math.cos(snapped) * dist),
+    y: Math.round(originY + Math.sin(snapped) * dist),
+  };
+}
+
 /**
  * Intersects a ray from a node's center toward (targetX, targetY) with the node's boundary.
  * Uses ellipse intersection for 'outcome' ovals and rounded-box intersection for pills/boxes.
+ * Free endpoints (width === 0 && height === 0) return their exact coordinates directly.
  */
 function clipToNodeBoundary(
-  node: PathwayNode,
+  node: EdgeEndpointAnchor,
   targetX: number,
   targetY: number,
   padding = 4
 ): { x: number; y: number } {
+  if (node.isFree || (node.width === 0 && node.height === 0)) {
+    return { x: node.x, y: node.y };
+  }
   const dx = targetX - node.x;
   const dy = targetY - node.y;
   const dist = Math.hypot(dx, dy);
@@ -152,8 +221,8 @@ function samplePolyline(
 }
 
 export function computeEdgeGeometry(
-  source: PathwayNode,
-  target: PathwayNode,
+  source: EdgeEndpointAnchor,
+  target: EdgeEndpointAnchor,
   edge: PathwayEdge
 ): EdgeGeometry {
   const dx = target.x - source.x;

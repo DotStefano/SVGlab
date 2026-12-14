@@ -20,6 +20,7 @@ import {
   getReadableTextColor,
   PTM_STYLE_MAP,
   resolveEdgeDashArray,
+  resolveEdgeEndpoints,
   resolveEdgeMarkers,
   resolveGradientStops,
   VECTOR_INTERACTIONS,
@@ -541,9 +542,9 @@ export function buildStandalonePathwaySvg(
   const nodeMap = new Map(project.nodes.map((n) => [n.id, n]));
   const edgesSvg = project.edges
     .map((edge) => {
-      const source = nodeMap.get(edge.sourceId);
-      const target = nodeMap.get(edge.targetId);
-      if (!source || !target) return '';
+      const eps = resolveEdgeEndpoints(edge, nodeMap);
+      if (!eps) return '';
+      const { source, target } = eps;
 
       const geom = computeEdgeGeometry(source, target, edge);
       const activity = getEdgeActivityMultiplier(edge, project.nodes);
