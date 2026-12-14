@@ -23,6 +23,7 @@ import {
   RADIAL_ORIGINS,
   resolveGradientStops,
 } from '../../utils/geometry';
+import { importImageFileToCanvasAsset } from '../../utils/imageImporter';
 
 interface PowerPointFillEditorProps {
   value: FillStyleProps;
@@ -606,17 +607,22 @@ export const PowerPointFillEditor: React.FC<PowerPointFillEditorProps> = ({
                 <span>Insertar imagen</span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept=".png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,.svg,image/*"
                   style={{ display: 'none' }}
-                  onChange={(e) => {
+                  onChange={async (e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      onChange({ fillImage: String(reader.result || '') }, true);
-                    };
-                    reader.readAsDataURL(file);
                     e.target.value = '';
+                    try {
+                      const asset = await importImageFileToCanvasAsset(file);
+                      onChange({ fillImage: asset.dataUrl }, true);
+                    } catch {
+                      // Fallback to raw data URL
+                      const reader = new FileReader();
+                      reader.onload = () =>
+                        onChange({ fillImage: String(reader.result || '') }, true);
+                      reader.readAsDataURL(file);
+                    }
                   }}
                 />
               </label>

@@ -43,6 +43,10 @@ import {
   getShapePolygonPoints,
   isComplexVectorShape,
 } from '../../utils/shapes';
+import {
+  importImageFileToCanvasAsset,
+  isSvgFile,
+} from '../../utils/imageImporter';
 
 interface ShapeGalleryModalProps {
   isOpen: boolean;
@@ -532,27 +536,43 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
     if (activeTab === catId) setActiveTab('basic');
   };
 
-  const handleUploadCustomShape = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadCustomShape = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const isSvg =
-      file.name.toLowerCase().endsWith('.svg') || file.type === 'image/svg+xml';
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '');
+    e.target.value = '';
+    if (isSvgFile(file)) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || '');
+        const item: CustomShapeItem = {
+          id: `cshape-${Date.now()}`,
+          name: file.name.replace(/\.[^.]+$/, ''),
+          categoryId: activeTab,
+          format: 'svg',
+          data: dataUrl,
+          width: 112,
+          height: 92,
+        };
+        setCustomShapes((prev) => [item, ...prev]);
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+    try {
+      const asset = await importImageFileToCanvasAsset(file, 160);
       const item: CustomShapeItem = {
         id: `cshape-${Date.now()}`,
-        name: file.name.replace(/\.[^.]+$/, ''),
+        name: asset.name,
         categoryId: activeTab,
-        format: isSvg ? 'svg' : 'image',
-        data: dataUrl,
-        width: 112,
-        height: 92,
+        format: 'image',
+        data: asset.dataUrl,
+        width: asset.displayWidth,
+        height: asset.displayHeight,
       };
       setCustomShapes((prev) => [item, ...prev]);
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    } catch {
+      // Ignore unreadable image
+    }
   };
 
   const handleSavePastedSvg = () => {
@@ -861,7 +881,7 @@ export const ShapeGalleryModal: React.FC<ShapeGalleryModalProps> = ({
               <span>Subir SVG / Imagen</span>
               <input
                 type="file"
-                accept=".svg,.png,.jpg,.jpeg,.webp,image/*"
+                accept=".svg,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,image/*"
                 style={{ display: 'none' }}
                 onChange={handleUploadCustomShape}
               />

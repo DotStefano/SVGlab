@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User } from '@supabase/supabase-js';
 import {
+  Activity,
   AlignCenterHorizontal,
   Atom,
   Code2,
@@ -40,6 +41,12 @@ import {
 } from '../../types/pathway';
 import { decodeSvgDataUrl, parseImportedSvg } from '../../utils/exportImportedSvg';
 import { buildStandalonePathwaySvg } from '../../utils/exportPathwaySvg';
+import {
+  importImageFileToCanvasAsset,
+  isRasterImageFile,
+  isSpectrumFile,
+  isSvgFile,
+} from '../../utils/imageImporter';
 import { CloudSyncModal } from '../CloudSyncModal';
 import { ExportModal } from '../ExportModal';
 import { VideoExportModal } from '../VideoExportModal';
@@ -54,6 +61,7 @@ import { PathwayToolbar } from './PathwayToolbar';
 import { PdbImportModal } from './PdbImportModal';
 import { ShapeGalleryModal } from './ShapeGalleryModal';
 import { SlideStrip } from './SlideStrip';
+import { SpectrumImportModal } from './SpectrumImportModal';
 import { SvgLayersDrawer } from './SvgLayersDrawer';
 import { TimelineBar } from './TimelineBar';
 
@@ -226,6 +234,8 @@ export const PathwayEditor: React.FC = () => {
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [isGalleryOpen, setIsGalleryOpen] = useState(false);
   const [isPdbOpen, setIsPdbOpen] = useState(false);
+  const [isSpectrumOpen, setIsSpectrumOpen] = useState(false);
+  const [pendingSpectrumFile, setPendingSpectrumFile] = useState<File | null>(null);
   const [isPlaying, setIsPlaying] = useState(true);
   const [playbackMode, setPlaybackMode] = useState<PlaybackMode>('continuous');
   const [currentStep, setCurrentStep] = useState(1);
@@ -763,6 +773,105 @@ export const PathwayEditor: React.FC = () => {
     [importRawSvgIntoCanvas]
   );
 
+  const handleImportRasterImageFile = useCallback(
+    async (file: File) => {
+      try {
+        setSvgError(null);
+        const asset = await importImageFileToCanvasAsset(file, 340);
+        const offset = (insertOffsetRef.current % 6) * 24;
+        insertOffsetRef.current += 1;
+        const maxSt = Math.max(1, ...project.nodes.map((n) => n.step || 1));
+        const newNode: PathwayNode = {
+          id: `node-${Date.now()}`,
+          kind: 'shape',
+          shape: 'custom-image',
+          customGraphic: asset.dataUrl,
+          label: '',
+          x: Math.round(project.canvasWidth / 2 + offset - 30),
+          y: Math.round(project.canvasHeight / 2 + offset - 20),
+          width: asset.displayWidth,
+          height: asset.displayHeight,
+          color: '#ffffff',
+          fillType: 'none',
+          borderStyle: 'none',
+          step: maxSt,
+          animation: 'none',
+        };
+        handleChangeProject(
+          (prev) => ({ ...prev, nodes: [...prev.nodes, newNode] }),
+          true
+        );
+        setSelection({ type: 'node', id: newNode.id });
+        setActiveTool('select');
+      } catch (err) {
+        setSvgError(
+          err instanceof Error
+            ? err.message
+            : 'No se pudo importar la imagen seleccionada.'
+        );
+      }
+    },
+    [
+      handleChangeProject,
+      project.canvasWidth,
+      project.canvasHeight,
+      project.nodes,
+      setSelection,
+    ]
+  );
+
+  const handleImportAnyFile = useCallback(
+    (file: File) => {
+      if (isSvgFile(file)) {
+        handleImportSvgFile(file);
+        return;
+      }
+      if (isRasterImageFile(file)) {
+        void handleImportRasterImageFile(file);
+        return;
+      }
+      if (isSpectrumFile(file)) {
+        setPendingSpectrumFile(file);
+        setIsSpectrumOpen(true);
+        return;
+      }
+      setSvgError(
+        `Formato no soportado (${file.name}). Usa SVG, PNG, JPG, GIF, WebP, TIFF o espectros (.jdx, .dx, .csv, .tsv).`
+      );
+    },
+    [handleImportSvgFile, handleImportRasterImageFile]
+  );
+
+  // Allow pasting images directly from clipboard (Cmd/Ctrl+V) onto the canvas
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.kind === 'file' && item.type.startsWith('image/')) {
+          const f = item.getAsFile();
+          if (f) {
+            e.preventDefault();
+            handleImportAnyFile(f);
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [handleImportAnyFile]);
+
   const handleMeasuredSvgLengths = useCallback(
     (layerId: string, lengths: Record<string, number>) => {
       setSvgPathLengths((prev) => ({ ...prev, [layerId]: lengths }));
@@ -1150,21 +1259,33 @@ export const PathwayEditor: React.FC = () => {
           </button>
 
           <button
+            className="chip-btn"
+            onClick={() => {
+              setPendingSpectrumFile(null);
+              setIsSpectrumOpen(true);
+            }}
+            title="Importar espectro científico vectorial: IR / FTIR, RMN (NMR), UV-Vis, MS (.jdx, .dx, .csv)"
+          >
+            <Activity size={13} />
+            <span>Espectro</span>
+          </button>
+
+          <button
             className="chip-btn primary-chip"
             onClick={() => svgInputRef.current?.click()}
-            title="Importar archivo .svg en el lienzo"
+            title="Importar SVG, imagen (PNG, JPG, GIF animado, WebP, TIFF) o espectro (.jdx, .csv)"
           >
             <Upload size={13} />
-            <span>Importar SVG</span>
+            <span>Importar</span>
           </button>
           <input
             ref={svgInputRef}
             type="file"
-            accept=".svg,image/svg+xml"
+            accept=".svg,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,.jdx,.dx,.jcamp,.csv,.tsv,.txt,image/*"
             style={{ display: 'none' }}
             onChange={(e) => {
               const file = e.target.files?.[0];
-              if (file) handleImportSvgFile(file);
+              if (file) handleImportAnyFile(file);
               e.target.value = '';
             }}
           />
@@ -1270,7 +1391,7 @@ export const PathwayEditor: React.FC = () => {
             setPendingEdgePreset(null);
             setActiveTool('select');
           }}
-          onDropSvgFile={handleImportSvgFile}
+          onDropSvgFile={handleImportAnyFile}
           svgPathLengths={svgPathLengths}
           onMeasuredSvgLengths={handleMeasuredSvgLengths}
           isPlaying={isPlaying}
@@ -1347,6 +1468,16 @@ export const PathwayEditor: React.FC = () => {
         isOpen={isPdbOpen}
         onClose={() => setIsPdbOpen(false)}
         onInsertPdbNode={handleInsertNodePreset}
+      />
+
+      <SpectrumImportModal
+        isOpen={isSpectrumOpen}
+        initialFile={pendingSpectrumFile}
+        onClose={() => {
+          setIsSpectrumOpen(false);
+          setPendingSpectrumFile(null);
+        }}
+        onInsertSpectrumSvg={importRawSvgIntoCanvas}
       />
 
       <CloudSyncModal

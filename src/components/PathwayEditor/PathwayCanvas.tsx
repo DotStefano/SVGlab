@@ -1142,7 +1142,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
     e.preventDefault();
     setIsDragOverFile(false);
     const file = e.dataTransfer.files?.[0];
-    if (file && (file.name.toLowerCase().endsWith('.svg') || file.type === 'image/svg+xml')) {
+    if (file) {
       onDropSvgFile(file);
     }
   };
@@ -1201,7 +1201,9 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
       {isDragOverFile && (
         <div className="drop-overlay">
           <Upload size={32} />
-          <span>Suelta tu archivo .svg para integrarlo en el lienzo</span>
+          <span>
+            Suelta un archivo .svg, imagen (PNG / GIF / JPG / TIFF) o espectro (.jdx / .csv)
+          </span>
         </div>
       )}
 

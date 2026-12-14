@@ -4593,3 +4593,61 @@ button {
   color: #334155;
   font-size: 10.5px;
 }
+
+/* ==================== SCIENTIFIC SPECTRUM IMPORT MODAL ==================== */
+.spectrum-modal-card {
+  width: min(920px, 96vw);
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.spectrum-body-grid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 780px) {
+  .spectrum-body-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.spectrum-preview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.spectrum-svg-stage {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: repeating-conic-gradient(#f8fafc 0% 25%, #f1f5f9 0% 50%) 50% / 14px 14px;
+  padding: 10px;
+  display: grid;
+  place-items: center;
+}
+
+.spectrum-svg-stage svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.spectrum-controls-col {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.spectrum-checks-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+}
