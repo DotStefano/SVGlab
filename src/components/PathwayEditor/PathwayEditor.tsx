@@ -1088,6 +1088,7 @@ export const PathwayEditor: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isPresenting) return;
       const target = e.target as HTMLElement | null;
       const isInput =
         target &&
@@ -1263,6 +1264,7 @@ export const PathwayEditor: React.FC = () => {
     handleGroupSelection,
     handleUngroupSelection,
     handleDuplicateSelection,
+    isPresenting,
   ]);
 
   const handleSaveJson = () => {
@@ -1709,6 +1711,7 @@ export const PathwayEditor: React.FC = () => {
           />
         )}
 
+        {!isPresenting && (
         <PathwayCanvas
           project={project}
           activeTool={activeTool}
@@ -1740,6 +1743,7 @@ export const PathwayEditor: React.FC = () => {
           onToggleRulers={() => setShowRulers((v) => !v)}
           onToggleGuides={() => setShowGuides((v) => !v)}
         />
+        )}
 
         <PathwayInspector
           project={project}
@@ -1930,6 +1934,8 @@ export const PathwayEditor: React.FC = () => {
           <PresentationOverlay
             slides={slides}
             initialSlideIndex={activeSlideIndex}
+            initialMode={playbackMode}
+            canvasTheme={canvasTheme}
             globalSpeed={globalSpeed}
             svgPathLengths={svgPathLengths}
             onMeasuredSvgLengths={handleMeasuredSvgLengths}

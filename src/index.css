@@ -4994,6 +4994,35 @@ button {
   flex-direction: column;
 }
 
+.presentation-overlay.pres-cinema {
+  background: #0b1120;
+}
+
+.presentation-overlay.pres-cinema .canvas-stage {
+  background: #0b1120 !important;
+  cursor: pointer;
+}
+
+.presentation-overlay.pres-laser-cursor .canvas-stage {
+  cursor: none !important;
+}
+
+.presentation-progress-track {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(148, 163, 184, 0.22);
+  z-index: 215;
+}
+
+.presentation-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #3b82f6, #06b6d4);
+  transition: width 0.22s ease;
+}
+
 .presentation-overlay.pres-dark {
   background: #020617;
 }

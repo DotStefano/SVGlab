@@ -101,6 +101,8 @@ interface PathwayCanvasProps {
   onToggleGrid?: () => void;
   onToggleRulers?: () => void;
   onToggleGuides?: () => void;
+  presentationMode?: boolean;
+  futureStepOpacity?: number;
 }
 
 const TOOL_TO_EDGE_KIND: Partial<Record<EditorTool, EdgeKind>> = {
@@ -155,6 +157,8 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
   onToggleGrid,
   onToggleRulers,
   onToggleGuides,
+  presentationMode = false,
+  futureStepOpacity = 0.2,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -345,17 +349,24 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
     if (!el) return;
     const rect = el.getBoundingClientRect();
     if (rect.width < 100 || rect.height < 100) return;
-    const pad = 28;
+    const pad = presentationMode ? 18 : 28;
+    const maxScale = presentationMode ? 3.2 : 1.12;
     const scaleX = (rect.width - pad * 2) / project.canvasWidth;
     const scaleY = (rect.height - pad * 2) / project.canvasHeight;
-    const nextZoom = Math.max(MIN_ZOOM, Math.min(1.12, Math.min(scaleX, scaleY)));
+    const nextZoom = Math.max(MIN_ZOOM, Math.min(maxScale, Math.min(scaleX, scaleY)));
     const offsetX = (rect.width - project.canvasWidth * nextZoom) / 2;
     const offsetY = (rect.height - project.canvasHeight * nextZoom) / 2;
     viewRef.current.zoom = nextZoom;
     viewRef.current.pan = { x: offsetX, y: offsetY };
     setZoom(nextZoom);
     setPan({ x: offsetX, y: offsetY });
-  }, [project.canvasWidth, project.canvasHeight]);
+  }, [project.canvasWidth, project.canvasHeight, presentationMode]);
+
+  // In presentation mode, automatically re-fit whenever the window enters/exits fullscreen or resizes
+  useEffect(() => {
+    if (!presentationMode) return;
+    fitToView();
+  }, [presentationMode, stageSize.w, stageSize.h, fitToView]);
 
   useEffect(() => {
     const fr = project.focusRegion;
@@ -512,6 +523,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
 
   // Native non-passive wheel listener for smooth, drift-free zoom (mouse wheel & trackpad pinch)
   useEffect(() => {
+    if (presentationMode) return;
     const el = containerRef.current;
     if (!el) return;
     const onNativeWheel = (e: WheelEvent) => {
@@ -537,6 +549,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
 
   // Viewport navigation shortcuts: Shift+1 (Fit All), Shift+2 (Center Selection), Cmd/Ctrl+0/+/-
   useEffect(() => {
+    if (presentationMode) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -626,6 +639,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
   const colorKey = (hex: string) => hex.replace(/[^a-zA-Z0-9]/g, '');
 
   const handleCanvasPointerDown = (e: React.PointerEvent) => {
+    if (presentationMode) return;
     setIsSizePopoverOpen(false);
     setIsZoomPopoverOpen(false);
     if (e.button === 1 || (e.button === 0 && (activeTool === 'pan' || spacePressed))) {
@@ -771,6 +785,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
   };
 
   const handleNodePointerDown = (e: React.PointerEvent, node: PathwayNode) => {
+    if (presentationMode) return;
     e.stopPropagation();
     if (e.button !== 0) return;
 
@@ -1308,7 +1323,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
 
   const getStepOpacity = (step: number) => {
     if (playbackMode === 'continuous') return 1;
-    return step <= currentStep ? 1 : 0.2;
+    return step <= currentStep ? 1 : futureStepOpacity;
   };
 
   const isStepHighlighted = (step: number) =>
@@ -1346,7 +1361,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
         </div>
       )}
 
-      {project.focusRegion && !isAddTool && !isConnectTool && (
+      {!presentationMode && project.focusRegion && !isAddTool && !isConnectTool && (
         <div className="canvas-hint-pill focus-active-pill">
           <Focus size={13} />
           <span>Modo Énfasis / Zoom activo</span>
@@ -2029,7 +2044,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
                 selectedElementUid={selectedElementUid}
                 isPlaying={isPlaying}
                 globalSpeed={globalSpeed}
-                interactive={!isAddTool && !isConnectTool}
+                interactive={!presentationMode && !isAddTool && !isConnectTool}
                 pathLengths={svgPathLengths[layer.id] || {}}
                 onMeasuredLengths={onMeasuredSvgLengths}
                 onSelectLayer={(layerId) => onSelect({ type: 'svg-layer', layerId })}
@@ -2418,6 +2433,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
                 }}
                 onPointerDown={(e) => handleNodePointerDown(e, node)}
                 onDoubleClick={(e) => {
+                  if (presentationMode) return;
                   e.stopPropagation();
                   if (!isAddTool && !isConnectTool) {
                     setEditingNodeId(node.id);
@@ -3548,7 +3564,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
       )}
 
       {/* Interactive Minimap */}
-      {showMinimap && (
+      {!presentationMode && showMinimap && (
         <CanvasMinimap
           project={project}
           stageSize={stageSize}
@@ -3566,6 +3582,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
       )}
 
       {/* BioRender-style Floating Bottom Canvas Bar */}
+      {!presentationMode && (
       <div
         className="biorender-bottom-bar"
         onPointerDown={(e) => e.stopPropagation()}
@@ -3865,6 +3882,7 @@ export const PathwayCanvas: React.FC<PathwayCanvasProps> = ({
           )}
         </div>
       </div>
+      )}
     </div>
   );
 };
