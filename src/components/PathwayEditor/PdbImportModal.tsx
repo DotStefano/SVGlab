@@ -11,7 +11,7 @@ import { PathwayNode } from '../../types/pathway';
 import {
   buildDemoPdbStructure,
   ParsedPdbStructure,
-  parsePdbText,
+  parseStructureText,
   PdbColorScheme,
   PdbRenderStyle,
   renderPdbToSvg,
@@ -64,6 +64,13 @@ export const PdbImportModal: React.FC<PdbImportModalProps> = ({
 
   if (!isOpen) return null;
 
+  const applyStructure = (parsed: ParsedPdbStructure, nextLabel: string) => {
+    setStructure(parsed);
+    setLabel(nextLabel);
+    // Many chains read better coloured by chain than as one rainbow
+    if (parsed.chains.length > 3) setColorScheme('chain');
+  };
+
   const handleUploadFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -71,15 +78,14 @@ export const PdbImportModal: React.FC<PdbImportModalProps> = ({
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = parsePdbText(
+        const parsed = parseStructureText(
           String(reader.result || ''),
           file.name.replace(/\.[^.]+$/, '')
         );
-        setStructure(parsed);
-        setLabel(parsed.pdbId || parsed.title);
+        applyStructure(parsed, parsed.pdbId || file.name.replace(/\.[^.]+$/, ''));
       } catch (err) {
         setErrorMsg(
-          err instanceof Error ? err.message : 'Error leyendo el archivo .pdb.'
+          err instanceof Error ? err.message : 'Error leyendo el archivo .pdb / .cif.'
         );
       }
     };
@@ -96,19 +102,48 @@ export const PdbImportModal: React.FC<PdbImportModalProps> = ({
     setErrorMsg(null);
     setIsFetching(true);
     try {
-      const resp = await fetch(`https://files.rcsb.org/download/${id}.pdb`);
-      if (!resp.ok) {
-        throw new Error(`No se encontró el código PDB "${id}" en RCSB.`);
+      // RCSB first; PDBe (EBI) mirror as fallback when RCSB is unreachable or blocks
+      // the browser (CORS). Large structures (ribosomes…) only exist as mmCIF.
+      const lower = id.toLowerCase();
+      const sources = [
+        `https://files.rcsb.org/download/${id}.pdb`,
+        `https://files.rcsb.org/download/${id}.cif`,
+        `https://www.ebi.ac.uk/pdbe/entry-files/download/pdb${lower}.ent`,
+        `https://www.ebi.ac.uk/pdbe/entry-files/download/${lower}.cif`,
+      ];
+      let resp: Response | null = null;
+      let notFound = 0;
+      let lastStatus = 0;
+      for (const url of sources) {
+        try {
+          const r = await fetch(url);
+          if (r.ok) {
+            resp = r;
+            break;
+          }
+          if (r.status === 404) notFound++;
+          lastStatus = r.status;
+        } catch {
+          // network / CORS error: try the next source
+        }
+      }
+      if (!resp) {
+        throw new Error(
+          notFound > 0 && lastStatus === 404
+            ? `No existe el código "${id}" en RCSB / PDBe.`
+            : lastStatus
+            ? `El servidor respondió con un error (${lastStatus}). Inténtalo de nuevo en unos minutos.`
+            : `No se pudo descargar "${id}". Comprueba que el código exista en rcsb.org y tu conexión; si existe, descarga el archivo .pdb o .cif y súbelo con "Subir .pdb / .cif".`
+        );
       }
       const txt = await resp.text();
-      const parsed = parsePdbText(txt, id);
-      setStructure(parsed);
-      setLabel(id);
+      const parsed = parseStructureText(txt, id);
+      applyStructure(parsed, id);
     } catch (err) {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'No se pudo descargar desde RCSB. Puedes subir el archivo .pdb localmente.'
+          : 'No se pudo descargar desde RCSB. Puedes subir el archivo .pdb o .cif localmente.'
       );
     } finally {
       setIsFetching(false);
@@ -151,9 +186,9 @@ export const PdbImportModal: React.FC<PdbImportModalProps> = ({
           <div className="modal-title-wrap">
             <Atom size={18} className="accent-icon" />
             <div>
-              <h3>Importar Estructura Proteica 3D (.pdb)</h3>
+              <h3>Importar Estructura Proteica 3D (.pdb / .cif)</h3>
               <p className="modal-subtitle">
-                Sube un archivo <code>.pdb</code> (RCSB / AlphaFold) o busca por código PDB, rota en 3D e insértala como vector en el lienzo
+                Sube un archivo <code>.pdb</code> o <code>.cif</code> (RCSB / AlphaFold) o busca por código PDB, rota en 3D e insértala como vector en el lienzo
               </p>
             </div>
           </div>
@@ -166,10 +201,10 @@ export const PdbImportModal: React.FC<PdbImportModalProps> = ({
         <div className="pdb-source-bar">
           <label className="chip-btn primary-chip" style={{ cursor: 'pointer' }}>
             <Upload size={13} />
-            <span>Subir .pdb</span>
+            <span>Subir .pdb / .cif</span>
             <input
               type="file"
-              accept=".pdb,.ent,.txt"
+              accept=".pdb,.ent,.cif,.mmcif,.txt"
               style={{ display: 'none' }}
               onChange={handleUploadFile}
             />
@@ -190,7 +225,7 @@ export const PdbImportModal: React.FC<PdbImportModalProps> = ({
               className="chip-btn"
               disabled={isFetching}
               onClick={handleFetchRcsb}
-              title="Descargar directamente desde RCSB PDB"
+              title="Descargar desde RCSB PDB (o PDBe si RCSB no responde)"
             >
               {isFetching ? (
                 <Loader2 size={12} className="spin-icon" />
@@ -257,7 +292,9 @@ export const PdbImportModal: React.FC<PdbImportModalProps> = ({
             <div className="pdb-viewport-meta">
               <span>
                 <b>{structure.title}</b> · {structure.chains.length} cadena(s) ·{' '}
-                {structure.atoms.length} residuos
+                {structure.residueCount && structure.residueCount > structure.atoms.length
+                  ? `${structure.residueCount} residuos (se dibujan ${structure.atoms.length})`
+                  : `${structure.atoms.length} residuos`}
               </span>
               <button
                 className="link-mini-btn"
